@@ -18,11 +18,12 @@ type Config struct {
 	TLSKey       string // RMM_TLS_KEY
 	ACMEEmail    string // RMM_ACME_EMAIL
 	ExtraSANs    []string
-	AdminUser    string // RMM_ADMIN_USER
-	AdminPass    string // RMM_ADMIN_PASSWORD
-	AgentSrc     string // RMM_AGENT_SRC (source tree used to build custom agents)
-	Prebuilt     string // RMM_AGENT_PREBUILT (dir of prebuilt agent binaries)
-	TrustProxy   bool   // RMM_TRUST_PROXY: honour X-Forwarded-For / -Proto
+	LocalURLs    []string // RMM_LOCAL_URLS: extra addresses (e.g. https://192.168.1.10:30725) agents fall back to
+	AdminUser    string   // RMM_ADMIN_USER
+	AdminPass    string   // RMM_ADMIN_PASSWORD
+	AgentSrc     string   // RMM_AGENT_SRC (source tree used to build custom agents)
+	Prebuilt     string   // RMM_AGENT_PREBUILT (dir of prebuilt agent binaries)
+	TrustProxy   bool     // RMM_TRUST_PROXY: honour X-Forwarded-For / -Proto
 }
 
 func env(k, def string) string {
@@ -57,6 +58,11 @@ func LoadConfig() *Config {
 			c.Listen = ":8080"
 		}
 		c.HTTPRedirect = ""
+	}
+	for _, u := range strings.Split(env("RMM_LOCAL_URLS", ""), ",") {
+		if u = strings.TrimRight(strings.TrimSpace(u), "/"); u != "" {
+			c.LocalURLs = append(c.LocalURLs, u)
+		}
 	}
 	for _, s := range strings.Split(env("RMM_TLS_SANS", ""), ",") {
 		if s = strings.TrimSpace(s); s != "" {

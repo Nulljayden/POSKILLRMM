@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -39,6 +40,7 @@ type BuildSpec struct {
 	OS, Arch      string
 	Features      []string // features to include (empty = all)
 	Server, Token string   // embedded defaults (optional)
+	Fallback      string   // comma separated fallback URLs
 	Pin           string
 }
 
@@ -123,7 +125,7 @@ func (b *builder) Build(ctx context.Context, sp BuildSpec) (*BuildResult, error)
 	if !b.toolchain() {
 		return b.prebuilt(sp, name)
 	}
-	keyRaw := strings.Join([]string{Version, sp.OS, sp.Arch, strings.Join(sp.Features, ","), sp.Server, sp.Token, sp.Pin}, "|")
+	keyRaw := strings.Join([]string{Version, sp.OS, sp.Arch, strings.Join(sp.Features, ","), sp.Server, sp.Token, sp.Pin, sp.Fallback}, "|")
 	sum := sha256.Sum256([]byte(keyRaw))
 	key := hex.EncodeToString(sum[:])[:24]
 	dir := filepath.Join(b.s.cfg.DataDir, "builds", key)
@@ -148,7 +150,7 @@ func (b *builder) Build(ctx context.Context, sp BuildSpec) (*BuildResult, error)
 		tags = append(tags, "no_"+f)
 	}
 	pkg := "github.com/nulljayden/poskillrmm/internal/agent"
-	ld := fmt.Sprintf("-s -w -X %s.EmbeddedServer=%s -X %s.EmbeddedToken=%s -X %s.EmbeddedPin=%s", pkg, sp.Server, pkg, sp.Token, pkg, sp.Pin)
+	ld := fmt.Sprintf("-s -w -X %s.EmbeddedServer=%s -X %s.EmbeddedToken=%s -X %s.EmbeddedPin=%s -X %s.EmbeddedFallback=%s", pkg, sp.Server, pkg, sp.Token, pkg, sp.Pin, pkg, sp.Fallback)
 	args := []string{"build", "-trimpath", "-ldflags", ld, "-o", out}
 	if len(tags) > 0 {
 		args = append(args, "-tags", strings.Join(tags, ","))
@@ -302,6 +304,7 @@ func (s *Server) handleBuilderInfo(w http.ResponseWriter, r *http.Request, p *Pr
 		"targets":    buildTargets,
 		"public_url": s.cfg.PublicURL,
 		"cert_pin":   s.certPin,
+		"local_urls": s.cfg.LocalURLs,
 		"tls_mode":   s.cfg.TLSMode,
 	})
 	return nil
@@ -322,7 +325,7 @@ func (s *Server) serveBuild(w http.ResponseWriter, r *http.Request, sp BuildSpec
 
 func (s *Server) handleBuildDownload(w http.ResponseWriter, r *http.Request, p *Principal) error {
 	q := r.URL.Query()
-	sp := BuildSpec{OS: q.Get("os"), Arch: q.Get("arch"), Server: s.cfg.PublicURL, Pin: s.certPin}
+	sp := BuildSpec{OS: q.Get("os"), Arch: q.Get("arch"), Server: s.cfg.PublicURL, Pin: s.certPin, Fallback: strings.Join(s.cfg.LocalURLs, ",")}
 	if tok := q.Get("token"); tok != "" {
 		et, err := s.loadEnrollToken(tok)
 		if err != nil || !et.active() {
@@ -342,7 +345,7 @@ func (s *Server) handleTokenDownload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid or expired enrollment token", 403)
 		return
 	}
-	sp := BuildSpec{OS: r.PathValue("os"), Arch: r.PathValue("arch"), Features: et.Features, Server: s.cfg.PublicURL, Token: et.Token, Pin: s.certPin}
+	sp := BuildSpec{OS: r.PathValue("os"), Arch: r.PathValue("arch"), Features: et.Features, Server: s.cfg.PublicURL, Token: et.Token, Pin: s.certPin, Fallback: strings.Join(s.cfg.LocalURLs, ",")}
 	if err := s.serveBuild(w, r, sp); err != nil {
 		writeErr(w, err)
 	}
@@ -361,7 +364,21 @@ func (s *Server) handleInstallScript(w http.ResponseWriter, r *http.Request) {
 			ipmi = "1"
 		}
 	}
-	vars := strings.NewReplacer("{{SERVER}}", s.cfg.PublicURL, "{{TOKEN}}", et.Token, "{{PIN}}", s.certPin, "{{DISABLE}}", disabled, "{{TRANSPORT}}", et.Transport, "{{IPMI}}", ipmi)
+	// Download from the address this script was fetched from (public name or LAN IP).
+	dl := s.cfg.PublicURL
+	host := r.Host
+	if s.cfg.TrustProxy && r.Header.Get("X-Forwarded-Host") != "" {
+		host = r.Header.Get("X-Forwarded-Host")
+	}
+	if host != "" {
+		dl = "https://" + host
+	}
+	insecure := "0"
+	if s.cfg.TLSMode == "selfsigned" || (s.cfg.TLSMode != "proxy" && !strings.EqualFold(stripPort(host), s.cfg.PublicHost())) {
+		insecure = "1"
+	}
+	vars := strings.NewReplacer("{{SERVER}}", s.cfg.PublicURL, "{{DL}}", dl, "{{FALLBACK}}", strings.Join(s.cfg.LocalURLs, ","), "{{INSECURE}}", insecure,
+		"{{TOKEN}}", et.Token, "{{PIN}}", s.certPin, "{{DISABLE}}", disabled, "{{TRANSPORT}}", et.Transport, "{{IPMI}}", ipmi)
 	switch r.PathValue("script") {
 	case "install.sh":
 		w.Header().Set("Content-Type", "text/x-shellscript")
@@ -378,6 +395,8 @@ const installSH = `#!/bin/sh
 # PoskillRMM agent installer (Linux / macOS / FreeBSD)
 set -e
 SERVER="{{SERVER}}"
+FALLBACK="{{FALLBACK}}"
+DL="{{DL}}"
 TOKEN="{{TOKEN}}"
 PIN="{{PIN}}"
 DISABLE="{{DISABLE}}"
@@ -396,16 +415,16 @@ case "$ARCH" in
 esac
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-URL="$SERVER/dl/$TOKEN/$OS/$ARCH"
+URL="$DL/dl/$TOKEN/$OS/$ARCH"
 echo "Downloading PoskillRMM agent for $OS/$ARCH ..."
-# With a self-signed server certificate the download skips CA validation; the
-# agent itself then pins the certificate fingerprint ($PIN) for all traffic.
+# When downloading via a LAN IP / self-signed certificate the download skips CA
+# validation; the agent itself then pins the certificate fingerprint ($PIN).
 INSECURE=""
-[ -n "$PIN" ] && INSECURE="-k"
+[ "{{INSECURE}}" = "1" ] && INSECURE="-k"
 if command -v curl >/dev/null 2>&1; then
   curl -fsSL $INSECURE "$URL" -o "$TMP/poskill-agent"
 elif command -v wget >/dev/null 2>&1; then
-  [ -n "$PIN" ] && INSECURE="--no-check-certificate"
+  [ "{{INSECURE}}" = "1" ] && INSECURE="--no-check-certificate"
   wget -q $INSECURE -O "$TMP/poskill-agent" "$URL"
 else
   echo "curl or wget is required" >&2; exit 1
@@ -424,12 +443,15 @@ if [ "$WANT_IPMI" = "1" ] && ! command -v ipmitool >/dev/null 2>&1; then
   (command -v brew >/dev/null && echo "skip brew as root") || true
 fi
 
-"$TMP/poskill-agent" install --server "$SERVER" --token "$TOKEN" --pin "$PIN" --disable "$DISABLE" --transport "$TRANSPORT"
+"$TMP/poskill-agent" install --server "$SERVER" --fallback "$FALLBACK" --token "$TOKEN" --pin "$PIN" --disable "$DISABLE" --transport "$TRANSPORT"
 `
 
 const installPS1 = `# PoskillRMM agent installer (Windows) - run in an elevated PowerShell
 $ErrorActionPreference = 'Stop'
 $server = '{{SERVER}}'
+$fallback = '{{FALLBACK}}'
+$dl = '{{DL}}'
+$insecure = '{{INSECURE}}' -eq '1'
 $token = '{{TOKEN}}'
 $pin = '{{PIN}}'
 $disable = '{{DISABLE}}'
@@ -443,13 +465,13 @@ if (-not ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal
 $arch = 'amd64'
 if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { $arch = 'arm64' }
 elseif (-not [Environment]::Is64BitOperatingSystem) { $arch = '386' }
-$url = "$server/dl/$token/windows/$arch"
+$url = "$dl/dl/$token/windows/$arch"
 $tmp = Join-Path $env:TEMP 'poskill-agent-setup.exe'
 Write-Host "Downloading PoskillRMM agent for windows/$arch ..."
-if ($pin -and $PSVersionTable.PSVersion.Major -ge 6) {
+if ($insecure -and $PSVersionTable.PSVersion.Major -ge 6) {
   Invoke-WebRequest -Uri $url -OutFile $tmp -SkipCertificateCheck -UseBasicParsing
 } else {
-  if ($pin) {
+  if ($insecure) {
     # Validate the self-signed server certificate against the pinned SHA-256 fingerprint.
     [Net.ServicePointManager]::ServerCertificateValidationCallback = {
       param($s, $c, $ch, $e)
@@ -460,7 +482,14 @@ if ($pin -and $PSVersionTable.PSVersion.Major -ge 6) {
   }
   (New-Object Net.WebClient).DownloadFile($url, $tmp)
 }
-& $tmp install --server $server --token $token --pin $pin --disable $disable --transport $transport
+& $tmp install --server $server --fallback $fallback --token $token --pin $pin --disable $disable --transport $transport
 if ($LASTEXITCODE -ne 0) { throw "Agent install failed ($LASTEXITCODE)" }
 Remove-Item $tmp -Force -ErrorAction SilentlyContinue
 `
+
+func stripPort(h string) string {
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		return host
+	}
+	return h
+}

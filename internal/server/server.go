@@ -110,7 +110,10 @@ func Run(cfg *Config) error {
 	}
 	log.Printf("PoskillRMM server %s listening on %s (TLS mode: %s) — public URL %s", Version, cfg.Listen, cfg.TLSMode, cfg.PublicURL)
 	if s.certPin != "" {
-		log.Printf("self-signed certificate SHA-256 fingerprint (agents pin this): %s", s.certPin)
+		log.Printf("self-signed certificate (used for LAN/IP access) SHA-256 fingerprint, pinned by agents: %s", s.certPin)
+	}
+	if len(cfg.LocalURLs) > 0 {
+		log.Printf("agent fallback / LAN addresses: %v", cfg.LocalURLs)
 	}
 	if tlsCfg == nil {
 		log.Printf("WARNING: TLS mode 'proxy' — serving plain HTTP; terminate HTTPS on your reverse proxy")

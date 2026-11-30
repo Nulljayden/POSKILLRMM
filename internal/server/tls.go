@@ -16,23 +16,50 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/acme/autocert"
 )
 
-// setupTLS returns the TLS config and, for self-signed mode, the SHA-256
-// fingerprint agents pin.
+// localCert loads (or creates) the self-signed certificate used for LAN / IP
+// access and records its SHA-256 fingerprint, which agents pin.
+func (s *Server) localCert() (*tls.Certificate, error) {
+	certPath := filepath.Join(s.cfg.DataDir, "tls", "server.crt")
+	keyPath := filepath.Join(s.cfg.DataDir, "tls", "server.key")
+	if _, err := os.Stat(certPath); err != nil {
+		if err := s.genSelfSigned(certPath, keyPath); err != nil {
+			return nil, err
+		}
+	}
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(cert.Certificate[0])
+	s.certPin = hex.EncodeToString(sum[:])
+	return &cert, nil
+}
+
+// setupTLS returns the TLS config. In acme / files mode the public name gets
+// the trusted certificate and anything else (LAN IP, local hostname) gets the
+// self-signed certificate, so the server is reachable both ways.
 func (s *Server) setupTLS() (*tls.Config, error) {
 	base := &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}
-	switch s.cfg.TLSMode {
-	case "proxy":
+	if s.cfg.TLSMode == "proxy" {
 		return nil, nil
+	}
+	local, err := s.localCert()
+	if err != nil {
+		return nil, err
+	}
+	switch s.cfg.TLSMode {
 	case "acme":
 		host := s.cfg.PublicHost()
-		if host == "" {
+		if host == "" || net.ParseIP(host) != nil {
 			return nil, errors.New("RMM_TLS_MODE=acme requires RMM_PUBLIC_URL with a public DNS name")
 		}
 		m := &autocert.Manager{
@@ -44,6 +71,13 @@ func (s *Server) setupTLS() (*tls.Config, error) {
 		s.acme = m
 		c := m.TLSConfig()
 		c.MinVersion = tls.VersionTLS12
+		inner := c.GetCertificate
+		c.GetCertificate = func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if strings.EqualFold(h.ServerName, host) {
+				return inner(h)
+			}
+			return local, nil
+		}
 		return c, nil
 	case "files":
 		cert, err := tls.LoadX509KeyPair(s.cfg.TLSCert, s.cfg.TLSKey)
@@ -53,25 +87,28 @@ func (s *Server) setupTLS() (*tls.Config, error) {
 		// reload on change (e.g. certbot renewals)
 		holder := &certHolder{cert: &cert, certPath: s.cfg.TLSCert, keyPath: s.cfg.TLSKey}
 		go holder.watch()
-		base.GetCertificate = holder.get
+		base.GetCertificate = func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if h.ServerName == "" { // accessed by IP address
+				return local, nil
+			}
+			return holder.get(h)
+		}
 		return base, nil
 	default: // selfsigned
-		certPath := filepath.Join(s.cfg.DataDir, "tls", "server.crt")
-		keyPath := filepath.Join(s.cfg.DataDir, "tls", "server.key")
-		if _, err := os.Stat(certPath); err != nil {
-			if err := s.genSelfSigned(certPath, keyPath); err != nil {
-				return nil, err
-			}
-		}
-		cert, err := tls.LoadX509KeyPair(certPath, keyPath)
-		if err != nil {
-			return nil, err
-		}
-		sum := sha256.Sum256(cert.Certificate[0])
-		s.certPin = hex.EncodeToString(sum[:])
-		base.Certificates = []tls.Certificate{cert}
+		base.Certificates = []tls.Certificate{*local}
 		return base, nil
 	}
+}
+
+// localURLHosts returns hostnames/IPs from RMM_LOCAL_URLS.
+func (c *Config) localURLHosts() []string {
+	var out []string
+	for _, u := range c.LocalURLs {
+		if pu, err := url.Parse(u); err == nil && pu.Hostname() != "" {
+			out = append(out, pu.Hostname())
+		}
+	}
+	return out
 }
 
 func (s *Server) genSelfSigned(certPath, keyPath string) error {
@@ -91,7 +128,7 @@ func (s *Server) genSelfSigned(certPath, keyPath string) error {
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 	}
-	names := append([]string{s.cfg.PublicHost(), hn, "localhost"}, s.cfg.ExtraSANs...)
+	names := append(append([]string{s.cfg.PublicHost(), hn, "localhost"}, s.cfg.ExtraSANs...), s.cfg.localURLHosts()...)
 	for _, n := range names {
 		if n == "" {
 			continue

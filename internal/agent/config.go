@@ -13,12 +13,14 @@ var (
 	EmbeddedToken    string
 	EmbeddedPin      string
 	EmbeddedDisabled string // comma separated features disabled locally
+	EmbeddedFallback string // comma separated fallback server URLs (e.g. LAN address)
 	Version          = "1.0.0"
 )
 
 // Config is persisted on disk (root-only readable).
 type Config struct {
 	Server           string   `json:"server"`
+	Fallbacks        []string `json:"fallback_servers,omitempty"`
 	DeviceID         string   `json:"device_id,omitempty"`
 	Secret           string   `json:"secret,omitempty"`
 	EnrollToken      string   `json:"enroll_token,omitempty"`

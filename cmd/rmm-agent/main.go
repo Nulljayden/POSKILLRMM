@@ -21,7 +21,7 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `PoskillRMM agent %s (%s/%s)
 
 Usage:
-  poskill-agent install   [--server URL] [--token TOKEN] [--pin SHA256] [--transport auto|wss|https] [--disable feat,feat]
+  poskill-agent install   [--server URL] [--fallback URL,URL] [--token TOKEN] [--pin SHA256] [--transport auto|wss|https] [--disable feat,feat]
   poskill-agent uninstall [--keep-config]
   poskill-agent run                      run in the foreground (used by the service)
   poskill-agent status                   show configuration
@@ -56,6 +56,7 @@ func main() {
 		token := fs.String("token", agent.EmbeddedToken, "enrollment token")
 		pin := fs.String("pin", agent.EmbeddedPin, "server certificate SHA-256 fingerprint (for self-signed certificates)")
 		transport := fs.String("transport", "auto", "auto | wss | https")
+		fallback := fs.String("fallback", agent.EmbeddedFallback, "comma-separated fallback server URLs, e.g. https://192.168.1.10:30725")
 		disable := fs.String("disable", agent.EmbeddedDisabled, "comma-separated features to hard-disable locally")
 		fs.Parse(args)
 		if *server == "" {
@@ -68,6 +69,7 @@ func main() {
 		cfg.Server = strings.TrimRight(*server, "/")
 		cfg.CertPin = *pin
 		cfg.Transport = *transport
+		cfg.Fallbacks = splitList(*fallback)
 		cfg.DisabledFeatures = splitList(*disable)
 		if cfg.DeviceID == "" {
 			if *token == "" {
@@ -102,8 +104,8 @@ func main() {
 		if err != nil {
 			fatal("not configured: %v", err)
 		}
-		fmt.Printf("Config:    %s\nServer:    %s\nDevice ID: %s\nTransport: %s\nPinned:    %v\nDisabled:  %v\nFeatures:  %v\n",
-			agent.ConfigPath(), cfg.Server, cfg.DeviceID, cfg.Transport, cfg.CertPin != "", cfg.DisabledFeatures, agent.CompiledFeatures())
+		fmt.Printf("Config:    %s\nServer:    %s %v\nDevice ID: %s\nTransport: %s\nPinned:    %v\nDisabled:  %v\nFeatures:  %v\n",
+			agent.ConfigPath(), cfg.Server, cfg.Fallbacks, cfg.DeviceID, cfg.Transport, cfg.CertPin != "", cfg.DisabledFeatures, agent.CompiledFeatures())
 	case "features":
 		fmt.Println(strings.Join(agent.CompiledFeatures(), "\n"))
 	case "tunnel":
@@ -131,7 +133,7 @@ func runAgent(ctx context.Context) {
 	cfg, err := agent.LoadConfig()
 	if err != nil {
 		if agent.EmbeddedServer != "" && agent.EmbeddedToken != "" {
-			cfg = &agent.Config{Server: agent.EmbeddedServer, EnrollToken: agent.EmbeddedToken, CertPin: agent.EmbeddedPin, DisabledFeatures: splitList(agent.EmbeddedDisabled)}
+			cfg = &agent.Config{Server: agent.EmbeddedServer, Fallbacks: splitList(agent.EmbeddedFallback), EnrollToken: agent.EmbeddedToken, CertPin: agent.EmbeddedPin, DisabledFeatures: splitList(agent.EmbeddedDisabled)}
 			cfg.Save()
 		} else {
 			log.Fatalf("no configuration at %s: run 'poskill-agent install' first", agent.ConfigPath())

@@ -938,6 +938,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request, p *Principal
 		"public_url":  s.cfg.PublicURL,
 		"tls_mode":    s.cfg.TLSMode,
 		"cert_pin":    s.certPin,
+		"local_urls":  s.cfg.LocalURLs,
 		"metrics":     alertMetrics,
 	})
 	return nil

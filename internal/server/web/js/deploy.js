@@ -68,12 +68,18 @@ function createToken(info, done) {
 }
 
 function showInstall(t, info) {
-  const url = info.public_url;
-  const ss = info.tls_mode === 'selfsigned';
-  const linux = `curl -fsSL${ss ? 'k' : ''} ${url}/install/${t.token}/install.sh | sudo sh`;
-  const win = ss
-    ? `[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; [Net.ServicePointManager]::SecurityProtocol='Tls12'; iex (New-Object Net.WebClient).DownloadString('${url}/install/${t.token}/install.ps1')`
-    : `[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm ${url}/install/${t.token}/install.ps1 | iex`;
+  const bases = [info.public_url, ...(info.local_urls || [])];
+  let url = bases.includes(location.origin) ? location.origin : info.public_url;
+  const fb = (info.local_urls || []).join(',');
+  let ss, linux, win;
+  const calc = () => {
+    ss = info.tls_mode === 'selfsigned' || url !== info.public_url;
+    linux = `curl -fsSL${ss ? 'k' : ''} ${url}/install/${t.token}/install.sh | sudo sh`;
+    win = ss
+      ? `[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; [Net.ServicePointManager]::SecurityProtocol='Tls12'; iex (New-Object Net.WebClient).DownloadString('${url}/install/${t.token}/install.ps1')`
+      : `[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm ${url}/install/${t.token}/install.ps1 | iex`;
+  };
+  calc();
   const cmd = (c) => h('div', { class: 'cmd' }, h('pre', c), copyBtn(c));
   const body = h('div');
   const views = {
@@ -84,14 +90,18 @@ function showInstall(t, info) {
     windows: () => mount(body, h('p', 'Run in an elevated PowerShell (Windows 10 / Server 2016+):'), cmd(win),
       h('p', { class: 'small muted' }, 'Installs "PoskillRMM Agent" as a Windows service running as LocalSystem with automatic restart. Works on Windows ARM64 too.'),
       h('h3', 'Mass deployment (GPO / Intune / RMM)'), h('p', { class: 'small muted' }, 'Download the .exe below and run silently:'),
-      cmd(`poskill-agent-windows-amd64.exe install --server ${url} --token ${t.token}${ss ? ' --pin ' + info.cert_pin : ''}`)),
+      cmd(`poskill-agent-windows-amd64.exe install --server ${info.public_url}${fb ? ' --fallback ' + fb : ''} --token ${t.token}${info.cert_pin ? ' --pin ' + info.cert_pin : ''}`)),
     download: () => mount(body, h('p', 'Direct downloads with this token\'s feature set. The server address, token' + (ss ? ' and certificate pin' : '') + ' are embedded — just run ', h('code', 'poskill-agent install'), ' as root / Administrator.'),
       h('div', { class: 'grid g3' }, info.targets.map((tg) => h('button', {
         class: 'btn', style: { justifyContent: 'space-between' }, onclick: () => { toast(info.toolchain ? 'Building agent… (first build of a variant can take ~30 s)' : 'Downloading…'); download(`/api/agent/build?os=${tg.OS}&arch=${tg.Arch}&token=${encodeURIComponent(t.token)}`); },
       }, h('span', tg.Label), h('span', { class: 'muted small' }, `${tg.OS}/${tg.Arch}`))))),
   };
+  let cur = 'linux';
+  const addr = bases.length > 1 ? h('div', { class: 'row', style: { marginBottom: '10px' } }, h('span', 'Install from'),
+    select(bases.map((b) => [b, b === info.public_url ? `${b} (public)` : `${b} (LAN)`]), url, { onchange: (e) => { url = e.target.value; calc(); views[cur](); } }),
+    h('span', { class: 'small muted' }, 'Agents always get every address and fail over automatically.')) : null;
   modal({
-    title: `Install agent — ${t.name}`, size: 'wide', body: h('div', tabs([{ key: 'linux', label: 'Linux / macOS / BSD' }, { key: 'windows', label: 'Windows' }, { key: 'download', label: 'Downloads' }], 'linux', (k) => views[k]()), body),
+    title: `Install agent — ${t.name}`, size: 'wide', body: h('div', addr, tabs([{ key: 'linux', label: 'Linux / macOS / BSD' }, { key: 'windows', label: 'Windows' }, { key: 'download', label: 'Downloads' }], 'linux', (k) => { cur = k; views[k](); }), body),
     actions: [{ label: 'Close' }],
   });
   views.linux();

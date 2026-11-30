@@ -10,6 +10,8 @@ services:
     environment:
       # The address agents and browsers use to reach this server (must be https://).
       RMM_PUBLIC_URL: "https://rmm.example.com"
+      # Extra LAN address(es) for browsers and agents (self-signed cert, pinned by agents).
+      # RMM_LOCAL_URLS: "https://192.168.1.10:443"
       # selfsigned (default) | acme (Let's Encrypt) | files (your own cert) | proxy (behind a TLS reverse proxy)
       RMM_TLS_MODE: "acme"
       RMM_ACME_EMAIL: "admin@example.com"

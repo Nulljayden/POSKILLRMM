@@ -86,6 +86,7 @@ Open `RMM_PUBLIC_URL`, sign in as `admin`, then **Profile → set a password + 2
 | `RMM_TLS_MODE` | `selfsigned` | see above |
 | `RMM_LISTEN` | `:443` (`:8080` in proxy mode) | listen address |
 | `RMM_HTTP_REDIRECT` | `:80` | HTTP→HTTPS redirect listener (empty to disable) |
+| `RMM_LOCAL_URLS` | | LAN address(es), e.g. `https://192.168.1.10:30725`. Served with the self-signed cert (agents pin it) and given to agents as fail-over addresses, so access works by public name **and** local IP. |
 | `RMM_TLS_SANS` | | extra names/IPs for the self-signed cert, comma separated |
 | `RMM_ADMIN_USER` / `RMM_ADMIN_PASSWORD` | `admin` / random | first-run admin only |
 | `RMM_DATA_DIR` | `/data` (Docker) | database, certs, encryption key, build cache |

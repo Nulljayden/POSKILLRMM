@@ -40,6 +40,7 @@ type Agent struct {
 	wsFails   int
 	pollUntil time.Time
 	seq       atomic.Int64
+	srvIdx    atomic.Int64
 }
 
 func New(cfg *Config) *Agent {
@@ -76,22 +77,59 @@ func (a *Agent) tlsConfig() *tls.Config {
 	c := &tls.Config{MinVersion: tls.VersionTLS12}
 	pin := strings.ToLower(strings.ReplaceAll(a.cfg.CertPin, ":", ""))
 	if pin != "" {
-		c.InsecureSkipVerify = true // replaced by the pin check below
-		c.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
-			if len(raw) == 0 {
+		// Trust the server if EITHER the normal CA check passes (e.g. Let's
+		// Encrypt on the public name) OR the certificate matches the pinned
+		// fingerprint (self-signed cert used for LAN IPs).
+		c.InsecureSkipVerify = true
+		c.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
 				return errors.New("no server certificate")
 			}
-			sum := sha256.Sum256(raw[0])
-			if hex.EncodeToString(sum[:]) != pin {
-				return fmt.Errorf("server certificate fingerprint mismatch (pinned %s)", pin)
+			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
+			if hex.EncodeToString(sum[:]) == pin {
+				return nil
 			}
-			return nil
+			opts := x509.VerifyOptions{DNSName: cs.ServerName, Intermediates: x509.NewCertPool()}
+			for _, ic := range cs.PeerCertificates[1:] {
+				opts.Intermediates.AddCert(ic)
+			}
+			if _, err := cs.PeerCertificates[0].Verify(opts); err == nil {
+				return nil
+			}
+			return fmt.Errorf("server certificate not trusted and fingerprint does not match pin %s", pin)
 		}
 	}
 	return c
 }
 
-func (a *Agent) baseURL() string { return strings.TrimRight(a.cfg.Server, "/") }
+// servers returns the primary server URL followed by fallbacks (e.g. LAN address).
+func (a *Agent) servers() []string {
+	out := []string{strings.TrimRight(a.cfg.Server, "/")}
+	for _, f := range a.cfg.Fallbacks {
+		if f = strings.TrimRight(strings.TrimSpace(f), "/"); f != "" && f != out[0] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (a *Agent) baseURL() string {
+	sv := a.servers()
+	i := int(a.srvIdx.Load())
+	if i >= len(sv) {
+		i = 0
+	}
+	return sv[i]
+}
+
+// nextServer switches to the next configured server address.
+func (a *Agent) nextServer() {
+	n := len(a.servers())
+	if n > 1 {
+		a.srvIdx.Store((a.srvIdx.Load() + 1) % int64(n))
+		log.Printf("trying server address %s", a.baseURL())
+	}
+}
 
 func (a *Agent) wsURL(path string) string {
 	u, _ := url.Parse(a.baseURL() + path)
@@ -178,11 +216,16 @@ func (a *Agent) Run(ctx context.Context) error {
 				log.Printf("enrolled as device %s", a.cfg.DeviceID)
 				break
 			}
-			log.Printf("enroll: %v (retrying in 30s)", err)
+			log.Printf("enroll via %s: %v", a.baseURL(), err)
+			a.nextServer()
+			wait := time.Second // try the next address straight away
+			if a.srvIdx.Load() == 0 {
+				wait = 30 * time.Second
+			}
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(30 * time.Second):
+			case <-time.After(wait):
 			}
 		}
 	}
@@ -210,7 +253,12 @@ func (a *Agent) Run(ctx context.Context) error {
 			err = a.runPoll(ctx)
 		}
 		if err != nil {
-			log.Printf("control channel (%s) closed: %v", t, err)
+			log.Printf("control channel (%s via %s) closed: %v", t, a.baseURL(), err)
+		}
+		if time.Since(start) < 10*time.Second {
+			a.nextServer() // unreachable: try the next address (e.g. LAN IP)
+		} else if time.Since(start) > time.Minute {
+			a.srvIdx.Store(0) // after a long session, prefer the primary address again
 		}
 		if time.Since(start) > time.Minute {
 			backoff = time.Second
