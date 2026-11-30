@@ -1,0 +1,24 @@
+# TrueNAS SCALE: Apps -> Discover Apps -> ⋮ -> Install via YAML. Paste this file.
+# 1. Change the host path under "volumes" to a dataset on your pool.
+# 2. Set RMM_PUBLIC_URL / RMM_ACME_EMAIL.
+# The first start builds the image from GitHub (takes ~5-10 minutes).
+services:
+  poskillrmm:
+    build:
+      context: https://github.com/Nulljayden/POSKILLRMM.git#claude/lucid-albattani-vcrl2x
+    # Once a prebuilt image is published you can replace "build:" with:
+    # image: ghcr.io/nulljayden/poskillrmm:latest
+    image: poskillrmm:latest
+    container_name: poskillrmm
+    restart: unless-stopped
+    ports:
+      - "30725:443"   # HTTPS: web UI + agents (router: forward WAN 443 -> 30725)
+      - "30724:80"    # HTTP: redirect + Let's Encrypt (router: forward WAN 80 -> 30724)
+    environment:
+      RMM_PUBLIC_URL: "https://rmm.poskill.net"
+      RMM_TLS_MODE: "acme"
+      RMM_ACME_EMAIL: "admin@poskill.net"
+      RMM_ADMIN_USER: "admin"
+      TZ: "UTC"
+    volumes:
+      - /mnt/POOL/apps/poskillrmm:/data

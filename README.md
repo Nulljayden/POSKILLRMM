@@ -95,9 +95,15 @@ Open `RMM_PUBLIC_URL`, sign in as `admin`, then **Profile → set a password + 2
 
 ### TrueNAS SCALE
 
-Apps → Discover Apps → **Custom App** (or Install via YAML with the compose file above): image built from this repo
-(or `docker build` on another box and push to your registry), host path dataset → `/data`, ports 443/80
-(or put it behind your existing reverse proxy with `RMM_TLS_MODE=proxy`).
+TrueNAS has no copy of the source, so `build: .` fails. Use **`deploy/truenas-compose.yml`** with
+*Apps → Discover Apps → ⋮ → Install via YAML*: it builds straight from this GitHub repo (first start takes a few minutes).
+Change the `/data` host path to a dataset on your pool and set your URL/email.
+After the GitHub Actions workflow has published `ghcr.io/nulljayden/poskillrmm:latest` (make the package public in GitHub → Packages),
+you can swap `build:` for that `image:` to skip the local build.
+
+With `acme`, Let's Encrypt must reach the container on public ports **443 and 80** (forward WAN 443 → 30725 and 80 → 30724).
+If you already run a reverse proxy (Nginx Proxy Manager, Traefik, Caddy, Cloudflare Tunnel), use `RMM_TLS_MODE: "proxy"`,
+map e.g. `30725:8080`, and point the proxy at it with WebSockets enabled.
 
 ### Without Docker
 
