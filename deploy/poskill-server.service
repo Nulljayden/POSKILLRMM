@@ -1,0 +1,23 @@
+# Bare-metal / VM install of the PoskillRMM server (without Docker).
+#   install -m755 dist/poskill-server /usr/local/bin/
+#   mkdir -p /var/lib/poskillrmm && cp deploy/poskill-server.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now poskill-server
+[Unit]
+Description=PoskillRMM server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=RMM_DATA_DIR=/var/lib/poskillrmm
+Environment=RMM_PUBLIC_URL=https://rmm.example.com
+Environment=RMM_TLS_MODE=selfsigned
+# To build custom agents per feature set, keep Go installed and point at the source checkout:
+Environment=RMM_AGENT_SRC=/opt/poskillrmm
+Environment=RMM_AGENT_PREBUILT=/opt/poskillrmm/dist/agents
+ExecStart=/usr/local/bin/poskill-server
+Restart=always
+RestartSec=5
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+/data/
+/dist/
+/agents/
+*.exe
+/poskill-server
+/poskill-agent

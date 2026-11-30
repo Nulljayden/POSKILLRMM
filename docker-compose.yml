@@ -1,0 +1,22 @@
+services:
+  poskillrmm:
+    build: .
+    image: poskillrmm:latest
+    container_name: poskillrmm
+    restart: unless-stopped
+    ports:
+      - "443:443"   # web UI + agent connections (HTTPS / WSS)
+      - "80:80"     # redirect to HTTPS (and Let's Encrypt HTTP challenge)
+    environment:
+      # The address agents and browsers use to reach this server (must be https://).
+      RMM_PUBLIC_URL: "https://rmm.example.com"
+      # selfsigned (default) | acme (Let's Encrypt) | files (your own cert) | proxy (behind a TLS reverse proxy)
+      RMM_TLS_MODE: "acme"
+      RMM_ACME_EMAIL: "admin@example.com"
+      # Initial admin. If no password is set, a random one is printed in the logs
+      # and written to /data/initial-admin-password.txt.
+      RMM_ADMIN_USER: "admin"
+      # RMM_ADMIN_PASSWORD: "change-me-to-something-long"
+      TZ: "UTC"
+    volumes:
+      - ./data:/data

@@ -1,0 +1,21 @@
+// Command poskill-server is the PoskillRMM server (API, web UI and agent hub).
+package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/nulljayden/poskillrmm/internal/server"
+)
+
+func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
+		fmt.Println(server.Version)
+		return
+	}
+	log.SetFlags(log.LstdFlags)
+	if err := server.Run(server.LoadConfig()); err != nil {
+		log.Fatal(err)
+	}
+}
