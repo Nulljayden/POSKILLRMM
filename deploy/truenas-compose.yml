@@ -21,4 +21,4 @@ services:
       RMM_ADMIN_USER: "admin"
       TZ: "UTC"
     volumes:
-      - /mnt/POOL/apps/poskillrmm:/data
+      - /mnt/Row3/R3Apps/poskillrmm:/data
