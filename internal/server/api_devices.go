@@ -936,6 +936,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request, p *Principal
 		"features":    feats,
 		"version":     Version,
 		"public_url":  s.cfg.PublicURL,
+		"all_urls":    s.allURLs(),
 		"tls_mode":    s.cfg.TLSMode,
 		"cert_pin":    s.certPin,
 		"local_urls":  s.cfg.LocalURLs,

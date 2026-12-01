@@ -218,6 +218,7 @@ async function sso(el) {
     });
   };
   mount(el, h('div', { class: 'card' }, h('div', { class: 'row between' }, h('h2', 'Single sign-on'), h('button', { class: 'btn primary', onclick: () => edit() }, '+ Add provider')),
+    h('p', { class: 'muted small' }, 'Register a redirect URI for every address you sign in from (', (cfg.all_urls || []).map((u, i) => [i ? ', ' : '', h('code', u + '/api/auth/sso/<id>/callback')]), '). '),
     h('p', { class: 'muted small' }, 'OpenID Connect works with Microsoft Entra ID (Azure AD), Google Workspace, Okta, Authentik, Keycloak, Auth0, JumpCloud, Zitadel, Authelia and more. Superadmins can always sign in with a local password (break-glass).'),
     table({
       rows: ps.map((p, i) => ({ ...p, _i: i })), emptyText: 'No SSO providers configured',
@@ -268,7 +269,7 @@ async function settings(el) {
       h('button', { class: 'btn primary', onclick: async () => { await put('/api/settings/general', { site_name: site.value, session_hours: Number(sess.value), local_login: local.input.checked, require_2fa: r2fa.input.checked }); toast('Saved', 'ok'); } }, 'Save')),
     h('div', { class: 'card' }, h('h2', 'Data retention (days, 0 = keep forever)'), h('div', { class: 'grid g2' }, field('Metrics', ret.metrics_days), field('Job history', ret.jobs_days), field('Audit log', ret.audit_days), field('Resolved alerts', ret.alerts_days), field('Speed tests', ret.speedtest_days)),
       h('button', { class: 'btn primary', onclick: async () => { const b = {}; Object.entries(ret).forEach(([k, v]) => { b[k] = Number(v.value); }); await put('/api/settings/retention', b); toast('Saved', 'ok'); } }, 'Save')),
-    h('div', { class: 'card' }, h('h2', 'Server'), h('dl', { class: 'kv' }, h('dt', 'Version'), h('dd', state.meta.version), h('dt', 'Public URL'), h('dd', h('code', state.meta.public_url)), h('dt', 'TLS mode'), h('dd', state.meta.tls_mode),
+    h('div', { class: 'card' }, h('h2', 'Server'), h('dl', { class: 'kv' }, h('dt', 'Version'), h('dd', state.meta.version), h('dt', 'This session'), h('dd', h('code', location.origin)), h('dt', 'Known addresses'), h('dd', (state.meta.all_urls || [state.meta.public_url]).map((u) => [h('code', u), ' '])), h('dt', 'TLS mode'), h('dd', state.meta.tls_mode),
       state.meta.cert_pin ? [h('dt', 'Certificate SHA-256'), h('dd', h('code', { class: 'small' }, state.meta.cert_pin))] : null),
       h('p', { class: 'small muted' }, 'TLS, listen address and public URL are set with environment variables (see README).'))));
 }

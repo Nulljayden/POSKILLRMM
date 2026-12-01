@@ -102,7 +102,7 @@ func Run(cfg *Config) error {
 	}
 	if cfg.HTTPRedirect != "" && tlsCfg != nil {
 		go func() {
-			r := &http.Server{Addr: cfg.HTTPRedirect, Handler: redirectHandler(s.acme, s.publicURLIfDefaultPort()), ReadHeaderTimeout: 10 * time.Second}
+			r := &http.Server{Addr: cfg.HTTPRedirect, Handler: redirectHandler(s.acme, s.httpsTargetFor), ReadHeaderTimeout: 10 * time.Second}
 			if err := r.ListenAndServe(); err != nil {
 				log.Printf("http redirect listener: %v", err)
 			}
@@ -124,10 +124,6 @@ func Run(cfg *Config) error {
 		return err
 	}
 	return srv.Serve(tls.NewListener(ln, tlsCfg))
-}
-
-func (s *Server) publicURLIfDefaultPort() string {
-	return s.cfg.PublicURL
 }
 
 // filteredLog hides noisy TLS handshake errors from scanners.

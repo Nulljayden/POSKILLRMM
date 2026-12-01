@@ -10,9 +10,9 @@ export async function deployPage(c) {
   c.setActions(h('button', { class: 'btn primary', onclick: () => createToken(info, reload) }, '+ New enrollment token'));
   mount(c.content,
     h('div', { class: 'card' }, h('h2', 'How agents connect'),
-      h('p', 'Agents only make ', h('b', 'outbound HTTPS'), ' connections to ', h('code', info.public_url), ' — no port forwarding on the managed network. They prefer a persistent WebSocket (fastest) and automatically fall back to HTTPS long-polling when a proxy or firewall blocks WebSockets. Agents run as root / SYSTEM as a system service.'),
+      h('p', 'Agents only make ', h('b', 'outbound HTTPS'), ' connections to ', h('code', location.origin), ' — no port forwarding on the managed network. They prefer a persistent WebSocket (fastest) and automatically fall back to HTTPS long-polling when a proxy or firewall blocks WebSockets. Agents run as root / SYSTEM as a system service.'),
       h('dl', { class: 'kv' },
-        h('dt', 'Server URL'), h('dd', h('code', info.public_url), info.public_url.includes('localhost') || info.public_url.match(/\/\/(10|192\.168|172\.)/) ? [' ', badge('set RMM_PUBLIC_URL to an address agents can reach', 'warn')] : null),
+        h('dt', 'Server URL'), h('dd', h('code', location.origin), ' ', badge('this session', 'accent'), (info.all_urls || []).filter((u) => u !== location.origin).length ? h('div', { class: 'small muted' }, 'Fail-over addresses given to agents: ', (info.all_urls || []).filter((u) => u !== location.origin).join(', ')) : null),
         h('dt', 'TLS'), h('dd', info.tls_mode, info.tls_mode === 'selfsigned' ? [' — agents pin certificate ', h('code', { class: 'small' }, info.cert_pin)] : null),
         h('dt', 'Agent builder'), h('dd', info.toolchain ? badge('custom builds per feature set', 'ok') : badge('prebuilt agents (features restricted by policy and local hard-disable)', 'warn')))),
     h('div', { class: 'card' }, h('h2', 'Enrollment tokens'),
@@ -68,18 +68,15 @@ function createToken(info, done) {
 }
 
 function showInstall(t, info) {
-  const bases = [info.public_url, ...(info.local_urls || [])];
-  let url = bases.includes(location.origin) ? location.origin : info.public_url;
-  const fb = (info.local_urls || []).join(',');
-  let ss, linux, win;
-  const calc = () => {
-    ss = info.tls_mode === 'selfsigned' || url !== info.public_url;
-    linux = `curl -fsSL${ss ? 'k' : ''} ${url}/install/${t.token}/install.sh | sudo sh`;
-    win = ss
-      ? `[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; [Net.ServicePointManager]::SecurityProtocol='Tls12'; iex (New-Object Net.WebClient).DownloadString('${url}/install/${t.token}/install.ps1')`
-      : `[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm ${url}/install/${t.token}/install.ps1 | iex`;
-  };
-  calc();
+  // Agents installed from this page use the address this browser session is on
+  // (LAN IP stays LAN IP); every other known address becomes a fail-over.
+  const url = location.origin;
+  const fb = (info.all_urls || []).filter((u) => u !== url).join(',');
+  const ss = info.tls_mode === 'selfsigned' || new URL(url).hostname !== new URL(info.public_url).hostname;
+  const linux = `curl -fsSL${ss ? 'k' : ''} ${url}/install/${t.token}/install.sh | sudo sh`;
+  const win = ss
+    ? `[Net.ServicePointManager]::ServerCertificateValidationCallback={$true}; [Net.ServicePointManager]::SecurityProtocol='Tls12'; iex (New-Object Net.WebClient).DownloadString('${url}/install/${t.token}/install.ps1')`
+    : `[Net.ServicePointManager]::SecurityProtocol='Tls12'; irm ${url}/install/${t.token}/install.ps1 | iex`;
   const cmd = (c) => h('div', { class: 'cmd' }, h('pre', c), copyBtn(c));
   const body = h('div');
   const views = {
@@ -90,18 +87,15 @@ function showInstall(t, info) {
     windows: () => mount(body, h('p', 'Run in an elevated PowerShell (Windows 10 / Server 2016+):'), cmd(win),
       h('p', { class: 'small muted' }, 'Installs "PoskillRMM Agent" as a Windows service running as LocalSystem with automatic restart. Works on Windows ARM64 too.'),
       h('h3', 'Mass deployment (GPO / Intune / RMM)'), h('p', { class: 'small muted' }, 'Download the .exe below and run silently:'),
-      cmd(`poskill-agent-windows-amd64.exe install --server ${info.public_url}${fb ? ' --fallback ' + fb : ''} --token ${t.token}${info.cert_pin ? ' --pin ' + info.cert_pin : ''}`)),
+      cmd(`poskill-agent-windows-amd64.exe install --server ${url}${fb ? ' --fallback ' + fb : ''} --token ${t.token}${info.cert_pin ? ' --pin ' + info.cert_pin : ''}`)),
     download: () => mount(body, h('p', 'Direct downloads with this token\'s feature set. The server address, token' + (ss ? ' and certificate pin' : '') + ' are embedded — just run ', h('code', 'poskill-agent install'), ' as root / Administrator.'),
       h('div', { class: 'grid g3' }, info.targets.map((tg) => h('button', {
         class: 'btn', style: { justifyContent: 'space-between' }, onclick: () => { toast(info.toolchain ? 'Building agent… (first build of a variant can take ~30 s)' : 'Downloading…'); download(`/api/agent/build?os=${tg.OS}&arch=${tg.Arch}&token=${encodeURIComponent(t.token)}`); },
       }, h('span', tg.Label), h('span', { class: 'muted small' }, `${tg.OS}/${tg.Arch}`))))),
   };
-  let cur = 'linux';
-  const addr = bases.length > 1 ? h('div', { class: 'row', style: { marginBottom: '10px' } }, h('span', 'Install from'),
-    select(bases.map((b) => [b, b === info.public_url ? `${b} (public)` : `${b} (LAN)`]), url, { onchange: (e) => { url = e.target.value; calc(); views[cur](); } }),
-    h('span', { class: 'small muted' }, 'Agents always get every address and fail over automatically.')) : null;
+  const addr = h('p', { class: 'small muted' }, 'Agents will connect to ', h('code', url), fb ? [' and fail over to ', h('code', fb)] : null, '.');
   modal({
-    title: `Install agent — ${t.name}`, size: 'wide', body: h('div', addr, tabs([{ key: 'linux', label: 'Linux / macOS / BSD' }, { key: 'windows', label: 'Windows' }, { key: 'download', label: 'Downloads' }], 'linux', (k) => { cur = k; views[k](); }), body),
+    title: `Install agent — ${t.name}`, size: 'wide', body: h('div', addr, tabs([{ key: 'linux', label: 'Linux / macOS / BSD' }, { key: 'windows', label: 'Windows' }, { key: 'download', label: 'Downloads' }], 'linux', (k) => views[k]()), body),
     actions: [{ label: 'Close' }],
   });
   views.linux();

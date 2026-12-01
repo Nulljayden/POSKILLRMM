@@ -690,7 +690,7 @@ async function remote(el, ctx) {
   const meta = state.meta;
   const drawCmd = () => {
     const pin = meta.cert_pin ? ` --pin ${meta.cert_pin}` : '';
-    const cmd = `poskill-agent tunnel --server ${meta.public_url} --api-token <YOUR_API_TOKEN> --device ${id} --target ${thost.value}:${tport.value} --listen 127.0.0.1:${lport.value}${pin}`;
+    const cmd = `poskill-agent tunnel --server ${location.origin} --api-token <YOUR_API_TOKEN> --device ${id} --target ${thost.value}:${tport.value} --listen 127.0.0.1:${lport.value}${pin}`;
     const how = { 3389: `then open Remote Desktop (mstsc) to 127.0.0.1:${lport.value}`, 22: `then: ssh -p ${lport.value} user@127.0.0.1`, 445: 'then map \\\\127.0.0.1 (choose a free local port; Windows needs 445 so use a Linux/mac client or a loopback adapter)', 5900: `then point any VNC viewer at 127.0.0.1:${lport.value}` }[tport.value] || `then open https://127.0.0.1:${lport.value}`;
     mount(cmdOut, h('div', { class: 'cmd' }, h('pre', cmd), copyBtn(cmd)), h('p', { class: 'small muted' }, how));
   };

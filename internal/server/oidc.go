@@ -84,7 +84,7 @@ func (s *Server) findProvider(id string) (SSOProvider, bool) {
 	return SSOProvider{}, false
 }
 
-func (s *Server) oauthConfig(ctx context.Context, p SSOProvider) (*oauth2.Config, *oidc.Provider, error) {
+func (s *Server) oauthConfig(ctx context.Context, p SSOProvider, origin string) (*oauth2.Config, *oidc.Provider, error) {
 	pr, err := s.oidc.provider(ctx, p)
 	if err != nil {
 		return nil, nil, err
@@ -107,7 +107,7 @@ func (s *Server) oauthConfig(ctx context.Context, p SSOProvider) (*oauth2.Config
 		ClientID:     p.ClientID,
 		ClientSecret: secret,
 		Endpoint:     pr.Endpoint(),
-		RedirectURL:  s.cfg.PublicURL + "/api/auth/sso/" + p.ID + "/callback",
+		RedirectURL:  origin + "/api/auth/sso/" + p.ID + "/callback",
 		Scopes:       scopes,
 	}, pr, nil
 }
@@ -136,7 +136,8 @@ func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	oc, _, err := s.oauthConfig(ctx, p)
+	origin := s.requestOrigin(r)
+	oc, _, err := s.oauthConfig(ctx, p, origin)
 	if err != nil {
 		http.Error(w, "SSO provider unavailable: "+err.Error(), 502)
 		return
@@ -148,7 +149,7 @@ func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 			delete(s.oidc.states, k)
 		}
 	}
-	s.oidc.states[state] = oidcState{provider: p.ID, verifier: verifier, nonce: nonce, exp: time.Now().Add(10 * time.Minute)}
+	s.oidc.states[state] = oidcState{provider: p.ID, verifier: verifier, nonce: nonce, redirect: origin, exp: time.Now().Add(10 * time.Minute)}
 	s.oidc.mu.Unlock()
 	http.Redirect(w, r, oc.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusFound)
 }
@@ -178,7 +179,7 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	oc, pr, err := s.oauthConfig(ctx, p)
+	oc, pr, err := s.oauthConfig(ctx, p, st.redirect)
 	if err != nil {
 		fail(err.Error())
 		return

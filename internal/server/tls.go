@@ -173,17 +173,9 @@ func (h *certHolder) watch() {
 	}
 }
 
-func redirectHandler(acme *autocert.Manager, publicURL string) http.Handler {
+func redirectHandler(acme *autocert.Manager, target func(*http.Request) string) http.Handler {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if publicURL != "" {
-			http.Redirect(w, r, publicURL+r.URL.RequestURI(), http.StatusMovedPermanently)
-			return
-		}
-		host, _, err := net.SplitHostPort(r.Host)
-		if err != nil {
-			host = r.Host
-		}
-		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusMovedPermanently)
+		http.Redirect(w, r, target(r)+r.URL.RequestURI(), http.StatusMovedPermanently)
 	})
 	if acme != nil {
 		return acme.HTTPHandler(h)

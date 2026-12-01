@@ -389,7 +389,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, p *Pr
 		if ps == nil {
 			ps = []SSOProvider{}
 		}
-		writeJSON(w, map[string]any{"providers": ps, "redirect_base": s.cfg.PublicURL + "/api/auth/sso/"})
+		writeJSON(w, map[string]any{"providers": ps, "redirect_base": s.requestOrigin(r) + "/api/auth/sso/", "all_urls": s.allURLs()})
 	case "notifications":
 		var n notifySettings
 		s.getSetting("notifications", &n)

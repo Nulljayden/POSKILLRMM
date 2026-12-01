@@ -303,6 +303,7 @@ func (s *Server) handleBuilderInfo(w http.ResponseWriter, r *http.Request, p *Pr
 		"toolchain":  s.builder.toolchain(),
 		"targets":    buildTargets,
 		"public_url": s.cfg.PublicURL,
+		"all_urls":   s.allURLs(),
 		"cert_pin":   s.certPin,
 		"local_urls": s.cfg.LocalURLs,
 		"tls_mode":   s.cfg.TLSMode,
@@ -325,7 +326,8 @@ func (s *Server) serveBuild(w http.ResponseWriter, r *http.Request, sp BuildSpec
 
 func (s *Server) handleBuildDownload(w http.ResponseWriter, r *http.Request, p *Principal) error {
 	q := r.URL.Query()
-	sp := BuildSpec{OS: q.Get("os"), Arch: q.Get("arch"), Server: s.cfg.PublicURL, Pin: s.certPin, Fallback: strings.Join(s.cfg.LocalURLs, ",")}
+	origin := s.requestOrigin(r)
+	sp := BuildSpec{OS: q.Get("os"), Arch: q.Get("arch"), Server: origin, Pin: s.certPin, Fallback: s.fallbacksFor(origin)}
 	if tok := q.Get("token"); tok != "" {
 		et, err := s.loadEnrollToken(tok)
 		if err != nil || !et.active() {
@@ -345,7 +347,7 @@ func (s *Server) handleTokenDownload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid or expired enrollment token", 403)
 		return
 	}
-	sp := BuildSpec{OS: r.PathValue("os"), Arch: r.PathValue("arch"), Features: et.Features, Server: s.cfg.PublicURL, Token: et.Token, Pin: s.certPin, Fallback: strings.Join(s.cfg.LocalURLs, ",")}
+	sp := BuildSpec{OS: r.PathValue("os"), Arch: r.PathValue("arch"), Features: et.Features, Server: s.requestOrigin(r), Token: et.Token, Pin: s.certPin, Fallback: s.fallbacksFor(s.requestOrigin(r))}
 	if err := s.serveBuild(w, r, sp); err != nil {
 		writeErr(w, err)
 	}
@@ -365,19 +367,13 @@ func (s *Server) handleInstallScript(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Download from the address this script was fetched from (public name or LAN IP).
-	dl := s.cfg.PublicURL
-	host := r.Host
-	if s.cfg.TrustProxy && r.Header.Get("X-Forwarded-Host") != "" {
-		host = r.Header.Get("X-Forwarded-Host")
-	}
-	if host != "" {
-		dl = "https://" + host
-	}
+	dl := s.requestOrigin(r)
+	host := stripPort(strings.TrimPrefix(dl, "https://"))
 	insecure := "0"
-	if s.cfg.TLSMode == "selfsigned" || (s.cfg.TLSMode != "proxy" && !strings.EqualFold(stripPort(host), s.cfg.PublicHost())) {
+	if s.cfg.TLSMode == "selfsigned" || (s.cfg.TLSMode != "proxy" && !strings.EqualFold(host, s.cfg.PublicHost())) {
 		insecure = "1"
 	}
-	vars := strings.NewReplacer("{{SERVER}}", s.cfg.PublicURL, "{{DL}}", dl, "{{FALLBACK}}", strings.Join(s.cfg.LocalURLs, ","), "{{INSECURE}}", insecure,
+	vars := strings.NewReplacer("{{SERVER}}", dl, "{{DL}}", dl, "{{FALLBACK}}", s.fallbacksFor(dl), "{{INSECURE}}", insecure,
 		"{{TOKEN}}", et.Token, "{{PIN}}", s.certPin, "{{DISABLE}}", disabled, "{{TRANSPORT}}", et.Transport, "{{IPMI}}", ipmi)
 	switch r.PathValue("script") {
 	case "install.sh":
