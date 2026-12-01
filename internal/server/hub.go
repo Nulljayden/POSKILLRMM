@@ -261,6 +261,7 @@ func (h *Hub) onHello(deviceID, transport string, raw json.RawMessage) (*AgentCo
 	c.out <- proto.Msg{Type: proto.TypeWelcome, Data: proto.MustJSON(pol)}
 	h.register(c)
 	go h.s.runQueuedJobs(deviceID)
+	go h.s.runPendingApps(deviceID)
 	return c, nil
 }
 

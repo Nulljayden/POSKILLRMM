@@ -246,6 +246,17 @@ func openDB(path string) (*sql.DB, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, fmt.Errorf("schema: %w", err)
 	}
+	// additive migrations for existing databases
+	for _, m := range []string{
+		`ALTER TABLE devices ADD COLUMN vnc_port INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE devices ADD COLUMN vnc_pass_enc TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE devices ADD COLUMN pending_apps TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE enroll_tokens ADD COLUMN apps TEXT NOT NULL DEFAULT '[]'`,
+	} {
+		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return nil, fmt.Errorf("migrate: %w", err)
+		}
+	}
 	return db, nil
 }
 

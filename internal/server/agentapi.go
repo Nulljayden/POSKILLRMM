@@ -56,11 +56,11 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var tid int64
-	var groupsJ, name string
+	var groupsJ, name, appsJ string
 	var exp, maxUses, uses int64
 	var revoked int
-	err := s.db.QueryRow(`SELECT id,name,group_ids,expires_at,max_uses,uses,revoked FROM enroll_tokens WHERE token=?`, req.Token).
-		Scan(&tid, &name, &groupsJ, &exp, &maxUses, &uses, &revoked)
+	err := s.db.QueryRow(`SELECT id,name,group_ids,expires_at,max_uses,uses,revoked,apps FROM enroll_tokens WHERE token=?`, req.Token).
+		Scan(&tid, &name, &groupsJ, &exp, &maxUses, &uses, &revoked, &appsJ)
 	if err != nil || revoked == 1 || (exp > 0 && exp < now()) || (maxUses > 0 && uses >= maxUses) {
 		s.limiter.failed("enroll|" + s.clientIP(r))
 		writeErr(w, errStatus(403, "invalid, expired or exhausted enrollment token"))
@@ -91,6 +91,9 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.db.Exec(`UPDATE enroll_tokens SET uses=uses+1 WHERE id=?`, tid)
+	if appsJ != "" && appsJ != "[]" && appsJ != "null" {
+		s.db.Exec(`UPDATE devices SET pending_apps=? WHERE id=?`, appsJ, id)
+	}
 	s.updateInventory(id, &inv)
 	s.audit(r, nil, "device.enroll", id, map[string]string{"hostname": inv.Hostname, "token": name})
 	log.Printf("device enrolled: %s (%s) via token %q", inv.Hostname, id, name)

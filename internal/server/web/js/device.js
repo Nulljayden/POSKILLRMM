@@ -306,7 +306,7 @@ async function files(el, ctx) {
 }
 
 // ---------- software ----------
-async function software(el, ctx) {
+async function software(el, ctx, params) {
   if (!ctx.online) return mount(el, offline(ctx));
   const { id } = ctx;
   const M = ctx.P('software.manage');
@@ -385,10 +385,12 @@ async function software(el, ctx) {
     mount(body, h('div', { class: 'card' }, h('h3', 'Search & install'), h('div', { class: 'row' }, mgr, q, h('button', { class: 'btn', onclick: doSearch }, 'Search')), h('div', { style: { marginTop: '10px' } }, res)),
       M ? h('div', { class: 'card' }, h('h3', 'Install by name'), h('div', { class: 'row' }, direct, h('button', { class: 'btn primary', onclick: () => act(mgr.value, 'install', direct.value.split(/\s+/).filter(Boolean), 'Installing ' + direct.value) }, 'Install'))) : null);
   };
-  const sub = { installed, updates, install };
+  const quick = () => quickInstall(body, ctx);
+  const sub = { quick, installed, updates, install };
   const wrap = (fn) => () => fn().catch((e) => mount(body, errorBox(e)));
-  mount(el, tabs([{ key: 'installed', label: 'Installed' }, { key: 'updates', label: 'Updates' }, ...(M ? [{ key: 'install', label: 'Install new' }] : [])], 'installed', (k) => wrap(sub[k])(), 'subtabs'), body);
-  wrap(installed)();
+  const first = params?.get?.('sub') === 'quick' ? 'quick' : 'installed';
+  mount(el, tabs([{ key: 'installed', label: 'Installed' }, { key: 'updates', label: 'Updates' }, ...(M ? [{ key: 'quick', label: 'Quick install' }, { key: 'install', label: 'Install new' }] : [])], first, (k) => wrap(sub[k])(), 'subtabs'), body);
+  wrap(sub[first])();
 }
 
 // ---------- backstage ----------
@@ -697,11 +699,30 @@ async function remote(el, ctx) {
   [tport, thost, lport].forEach((x) => x.addEventListener('input', drawCmd));
   tport.addEventListener('change', () => { lport.value = 10000 + Number(tport.value) % 10000 + (Number(tport.value) < 1024 ? 3000 : 0); drawCmd(); });
   drawCmd();
+  let vncInfo = { configured: false };
+  try { vncInfo = await get(`/api/devices/${id}/vnc`); } catch {}
+  if (vncInfo.configured) { vport.value = vncInfo.port; vpass.value = vncInfo.password; }
+  const canInstall = ctx.P('software.manage') && ctx.has('software');
+  const vncHint = vncInfo.configured
+    ? h('p', { class: 'small' }, badge('VNC server installed by PoskillRMM', 'ok'), ' Port and password are filled in for you.')
+    : h('div', { class: 'row', style: { margin: '6px 0 10px' } }, h('span', { class: 'small muted' }, 'No VNC server set up by PoskillRMM yet.'),
+      canInstall ? h('button', {
+        class: 'btn sm', onclick: async (e) => {
+          e.target.disabled = true; e.target.replaceChildren(h('span', { class: 'spin' }), ' Installing VNC…');
+          try {
+            const r = await post(`/api/devices/${id}/apps/vnc`);
+            if (r.error) { modal({ title: 'VNC install failed', size: 'wide', body: h('div', h('p', r.error), h('pre', r.output || '')), actions: [{ label: 'Close' }] }); }
+            else { toast('VNC server installed', 'ok'); remote(el, ctx); return; }
+          } catch (err) { toastErr(err); }
+          e.target.disabled = false; e.target.textContent = 'Install VNC server';
+        },
+      }, 'Install VNC server') : null);
   mount(el,
     h('div', { class: 'card' }, h('h2', 'Reachable services'), h('p', { class: 'muted small' }, 'Check which ports the agent can reach — on the device itself (127.0.0.1) or any host on its LAN (jump-box style).'),
       h('div', { class: 'row' }, host, h('button', { class: 'btn', onclick: scan }, 'Check common ports')), h('div', { style: { marginTop: '10px' } }, scanOut)),
     h('div', { class: 'card' }, h('h2', 'Remote desktop in the browser (VNC)'),
       h('p', { class: 'muted small' }, 'Tunnels VNC through the agent\'s outbound connection — no port forwarding. Needs a VNC server on the target (e.g. TigerVNC, x11vnc, macOS Screen Sharing, TightVNC/UltraVNC on Windows).'),
+      vncHint,
       h('div', { class: 'row' }, vhost, vport, vpass, h('button', { class: 'btn primary', onclick: vnc }, 'Connect'),
         h('button', { class: 'btn', onclick: () => rfb && rfb.sendCtrlAltDel() }, 'Send Ctrl+Alt+Del'),
         h('button', { class: 'btn', onclick: () => screen.requestFullscreen && screen.requestFullscreen() }, '⤢ Fullscreen')),
@@ -792,4 +813,41 @@ async function settings(el, ctx) {
         h('button', { class: 'btn danger', disabled: !ctx.online, onclick: async () => { if (await confirmDlg('Uninstall the agent from this device? It will go offline permanently.', { danger: true, okLabel: 'Uninstall' })) { await post(`/api/devices/${id}/agent/uninstall`); toast('Uninstall sent', 'ok'); } } }, 'Uninstall agent')) : null));
   }
   mount(el, h('div', { class: 'grid g2' }, cards));
+}
+
+// ---------- quick install ----------
+async function quickInstall(el, ctx) {
+  const { id } = ctx;
+  let cat;
+  try { cat = await rpc(id, 'apps.catalog'); } catch (e) {
+    return mount(el, errorBox(new Error(/not supported/.test(e.message) ? 'This agent is too old for Quick install — update it from Settings → Update agent.' : e.message)));
+  }
+  const install = async (a, btn) => {
+    btn.disabled = true; btn.replaceChildren(h('span', { class: 'spin' }), ' Installing…');
+    try {
+      const r = await post(`/api/devices/${id}/apps/${a.id}`);
+      if (r.error) modal({ title: `${a.name}: failed`, size: 'wide', body: h('div', h('p', badge(r.error, 'crit')), h('pre', r.output || '(no output)')), actions: [{ label: 'Close' }] });
+      else {
+        modal({
+          title: `${a.name} installed`, size: 'wide', body: h('div', { class: 'stack' },
+            a.id === 'vnc' ? h('p', 'Open ', h('a', { href: `#/devices/${id}/remote` }, 'Remote access'), ' and click Connect — port and password are filled in automatically.') : null,
+            h('details', h('summary', { class: 'small muted' }, 'Output'), h('pre', r.output || ''))), actions: [{ label: 'OK', class: 'primary' }],
+        });
+      }
+    } catch (e) { toastErr(e); }
+    quickInstall(el, ctx);
+  };
+  mount(el, h('div', { class: 'card' }, h('h2', 'Quick install'),
+    h('p', { class: 'muted small' }, 'Installs and configures common tools on this device in one click. Runs as root / SYSTEM in the background.'),
+    table({
+      rows: cat.map((a) => ({ ...a, id: a.id })), columns: [
+        { key: 'name', label: 'Application', render: (a) => h('span', h('b', a.name), h('div', { class: 'small muted' }, a.description), a.note ? h('div', { class: 'small muted' }, a.note) : null) },
+        { key: 'installed', label: 'Status', render: (a) => a.installed ? badge('installed / running', 'ok') : a.supported ? badge('not installed') : badge('not available', 'warn') },
+        {
+          key: 'x', label: '', sort: false, render: (a) => a.supported && ctx.online ? h('button', {
+            class: 'btn sm ' + (a.installed ? '' : 'primary'), onclick: (e) => install(a, e.target),
+          }, a.installed ? (a.id === 'vnc' ? 'Reinstall / reset password' : 'Reinstall') : 'Install') : '',
+        },
+      ],
+    }).el));
 }

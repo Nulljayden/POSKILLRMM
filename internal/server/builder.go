@@ -208,6 +208,7 @@ type enrollToken struct {
 	Token     string   `json:"token"`
 	Groups    []int64  `json:"groups"`
 	Features  []string `json:"features"`
+	Apps      []string `json:"apps"`
 	Transport string   `json:"transport"`
 	CreatedBy string   `json:"created_by"`
 	CreatedAt int64    `json:"created_at"`
@@ -219,15 +220,19 @@ type enrollToken struct {
 
 func (s *Server) loadEnrollToken(token string) (*enrollToken, error) {
 	t := &enrollToken{}
-	var gj, fj string
+	var gj, fj, aj string
 	var rev int
-	err := s.db.QueryRow(`SELECT id,name,token,group_ids,features,transport,created_by,created_at,expires_at,max_uses,uses,revoked FROM enroll_tokens WHERE token=?`, token).
-		Scan(&t.ID, &t.Name, &t.Token, &gj, &fj, &t.Transport, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.MaxUses, &t.Uses, &rev)
+	err := s.db.QueryRow(`SELECT id,name,token,group_ids,features,transport,created_by,created_at,expires_at,max_uses,uses,revoked,apps FROM enroll_tokens WHERE token=?`, token).
+		Scan(&t.ID, &t.Name, &t.Token, &gj, &fj, &t.Transport, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.MaxUses, &t.Uses, &rev, &aj)
 	if err != nil {
 		return nil, err
 	}
 	json.Unmarshal([]byte(gj), &t.Groups)
 	json.Unmarshal([]byte(fj), &t.Features)
+	json.Unmarshal([]byte(aj), &t.Apps)
+	if t.Apps == nil {
+		t.Apps = []string{}
+	}
 	t.Revoked = rev == 1
 	return t, nil
 }
@@ -263,6 +268,7 @@ func (s *Server) handleCreateEnrollToken(w http.ResponseWriter, r *http.Request,
 		Name      string   `json:"name"`
 		Groups    []int64  `json:"groups"`
 		Features  []string `json:"features"`
+		Apps      []string `json:"apps"`
 		Transport string   `json:"transport"`
 		Days      int      `json:"days"`
 		MaxUses   int      `json:"max_uses"`
@@ -281,8 +287,15 @@ func (s *Server) handleCreateEnrollToken(w http.ResponseWriter, r *http.Request,
 		exp = now() + int64(req.Days)*86400
 	}
 	tok := randToken(24)
-	_, err := s.db.Exec(`INSERT INTO enroll_tokens(name,token,group_ids,features,transport,created_by,created_at,expires_at,max_uses) VALUES(?,?,?,?,?,?,?,?,?)`,
-		req.Name, tok, jsonStr(req.Groups), jsonStr(normFeatures(req.Features)), req.Transport, p.Username, now(), exp, req.MaxUses)
+	feats := normFeatures(req.Features)
+	if len(req.Apps) > 0 && !contains(feats, "software") {
+		return errStatus(400, "installing apps with the agent needs the 'software' feature")
+	}
+	if req.Apps == nil {
+		req.Apps = []string{}
+	}
+	_, err := s.db.Exec(`INSERT INTO enroll_tokens(name,token,group_ids,features,transport,created_by,created_at,expires_at,max_uses,apps) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		req.Name, tok, jsonStr(req.Groups), jsonStr(feats), req.Transport, p.Username, now(), exp, req.MaxUses, jsonStr(req.Apps))
 	if err != nil {
 		return err
 	}

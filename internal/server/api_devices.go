@@ -347,6 +347,7 @@ var rpcPerms = map[string]string{
 	"sw.updates":       "software.view",
 	"sw.search":        "software.view",
 	"sw.action":        "software.manage",
+	"apps.catalog":     "software.view",
 	"script.languages": "scripts.run",
 	"proc.list":        "backstage.processes.view",
 	"proc.kill":        "backstage.processes.kill",
@@ -364,7 +365,7 @@ var rpcPerms = map[string]string{
 
 var readOnlyRPC = map[string]bool{
 	"inventory": true, "agent.info": true, "metrics.now": true, "terminal.shells": true, "fs.roots": true, "fs.list": true,
-	"sw.managers": true, "sw.list": true, "sw.updates": true, "sw.search": true, "script.languages": true, "proc.list": true,
+	"sw.managers": true, "apps.catalog": true, "sw.list": true, "sw.updates": true, "sw.search": true, "script.languages": true, "proc.list": true,
 	"svc.list": true, "logs.read": true, "logs.sources": true, "net.conns": true, "sessions": true, "virt.list": true, "tunnel.check": true,
 }
 

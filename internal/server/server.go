@@ -267,6 +267,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/devices/{id}/ipmi/{op}", s.api("", s.handleIPMI))
 	mux.HandleFunc("GET /api/devices/{id}/ipmi/sol", s.handleSOLWS)
 	mux.HandleFunc("GET /api/devices/{id}/jobs", s.api("", s.handleDeviceJobs))
+	mux.HandleFunc("POST /api/devices/{id}/apps/{app}", s.api("", s.handleAppInstall))
+	mux.HandleFunc("GET /api/devices/{id}/vnc", s.api("", s.handleVNCInfo))
 	mux.HandleFunc("POST /api/devices/bulk", s.api("", s.handleBulkDevices))
 
 	// ---- device groups ----

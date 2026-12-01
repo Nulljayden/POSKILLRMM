@@ -11,8 +11,8 @@ import (
 const (
 	installBinUsr = "/usr/local/bin/poskill-agent"
 	installBinVar = "/var/lib/poskillrmm/poskill-agent"
-	systemdUnit = "/etc/systemd/system/poskill-agent.service"
-	openrcInit  = "/etc/init.d/poskill-agent"
+	systemdUnit   = "/etc/systemd/system/poskill-agent.service"
+	openrcInit    = "/etc/init.d/poskill-agent"
 )
 
 func InstallService() error {
