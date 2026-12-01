@@ -1,5 +1,5 @@
 import {
-  state, get, post, patch, del, rpc, h, mount, can, canGlobal, on, toast, toastErr, field, select, checkbox, modal, confirmDlg,
+  state, get, post, patch, del, rpc, rpcAsync, runTask, h, mount, can, canGlobal, on, toast, toastErr, field, select, checkbox, modal, confirmDlg,
   fmtAgo, fmtPct, fmtBytes, fmtRate, fmtTime, fmtDur, statusDot, kindTag, badge, table, spinner, errorBox, empty, meter,
   lineChart, tabs, segmented, wsURL, copyBtn, download, loadDevices, loadGroups, osName,
 } from './core.js';
@@ -315,7 +315,7 @@ async function software(el, ctx, params) {
   const act = async (manager, action, packages, label) => {
     toast(`${label}… this can take a while`);
     try {
-      const r = await rpc(id, 'sw.action', { manager, action, packages });
+      const r = await rpcAsync(id, 'sw.action', { manager, action, packages });
       showOutput(r.error ? `${label} — finished with errors` : `${label} — done`, (r.output || '') + (r.error ? '\n\nERROR: ' + r.error : ''));
     } catch (e) { toastErr(e); }
   };
@@ -341,7 +341,7 @@ async function software(el, ctx, params) {
   };
   const updates = async () => {
     mount(body, h('div', { class: 'loading' }, h('span', { class: 'spin' }), ' Checking for updates (refreshing package indexes)…'));
-    const r = await rpc(id, 'sw.updates', { manager: 'all' });
+    const r = await rpcAsync(id, 'sw.updates', { manager: 'all' });
     const rows = r.updates.map((p, i) => ({ ...p, pkgid: p.id, id: i }));
     const t = table({
       rows, selectable: M, emptyText: 'Everything is up to date ✔', columns: [
@@ -710,7 +710,7 @@ async function remote(el, ctx) {
         class: 'btn sm', onclick: async (e) => {
           e.target.disabled = true; e.target.replaceChildren(h('span', { class: 'spin' }), ' Installing VNC…');
           try {
-            const r = await post(`/api/devices/${id}/apps/vnc`);
+            const r = await runTask(`/api/devices/${id}/apps/vnc`, {}, (s) => { e.target.replaceChildren(h('span', { class: 'spin' }), ` Installing VNC… ${s}s`); });
             if (r.error) { modal({ title: 'VNC install failed', size: 'wide', body: h('div', h('p', r.error), h('pre', r.output || '')), actions: [{ label: 'Close' }] }); }
             else { toast('VNC server installed', 'ok'); remote(el, ctx); return; }
           } catch (err) { toastErr(err); }
@@ -807,7 +807,7 @@ async function settings(el, ctx) {
         ],
       }).el,
       P('agent.manage') ? h('div', { class: 'row', style: { marginTop: '12px' } },
-        h('button', { class: 'btn', disabled: !ctx.online, onclick: async () => { try { await post(`/api/devices/${id}/agent/update`); toast('Update sent — agent will restart', 'ok'); } catch (e) { toastErr(e); } } }, 'Update agent'),
+        h('button', { class: 'btn', disabled: !ctx.online, onclick: async () => { try { toast('Building & sending update…'); await runTask(`/api/devices/${id}/agent/update`); toast('Update sent — agent will restart', 'ok'); } catch (e) { toastErr(e); } } }, 'Update agent'),
         h('button', { class: 'btn', disabled: !ctx.online, onclick: async () => { try { await post(`/api/devices/${id}/agent/restart`); toast('Restarting agent', 'ok'); } catch (e) { toastErr(e); } } }, 'Restart agent'),
         h('button', { class: 'btn', disabled: !ctx.online, onclick: async () => { await post(`/api/devices/${id}/agent/policy`); toast('Policy pushed', 'ok'); } }, 'Push policy'),
         h('button', { class: 'btn danger', disabled: !ctx.online, onclick: async () => { if (await confirmDlg('Uninstall the agent from this device? It will go offline permanently.', { danger: true, okLabel: 'Uninstall' })) { await post(`/api/devices/${id}/agent/uninstall`); toast('Uninstall sent', 'ok'); } } }, 'Uninstall agent')) : null));
@@ -825,7 +825,7 @@ async function quickInstall(el, ctx) {
   const install = async (a, btn) => {
     btn.disabled = true; btn.replaceChildren(h('span', { class: 'spin' }), ' Installing…');
     try {
-      const r = await post(`/api/devices/${id}/apps/${a.id}`);
+      const r = await runTask(`/api/devices/${id}/apps/${a.id}`, {}, (s) => { btn.replaceChildren(h('span', { class: 'spin' }), ` Installing… ${s}s`); });
       if (r.error) modal({ title: `${a.name}: failed`, size: 'wide', body: h('div', h('p', badge(r.error, 'crit')), h('pre', r.output || '(no output)')), actions: [{ label: 'Close' }] });
       else {
         modal({

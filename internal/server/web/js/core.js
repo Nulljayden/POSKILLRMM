@@ -40,6 +40,23 @@ export const patch = (p, b) => api('PATCH', p, b);
 export const del = (p) => api('DELETE', p);
 export const rpc = (id, method, params) => post(`/api/devices/${id}/rpc/${method}`, params || {});
 
+// runTask starts a background operation (POST ...?async=1) and polls until it
+// finishes, so long jobs survive proxies that cut requests at ~100 s.
+export async function runTask(path, body, onTick) {
+  const { task } = await post(path + (path.includes('?') ? '&' : '?') + 'async=1', body || {});
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let t;
+    try { t = await get('/api/tasks/' + task); } catch (e) { if (e.status === 404) throw new Error('task lost (server restarted?)'); continue; }
+    if (onTick) onTick(t.elapsed);
+    if (t.done) {
+      if (t.error) { const e = new Error(t.error); e.status = t.status; throw e; }
+      return t.result;
+    }
+  }
+}
+export const rpcAsync = (id, method, params, onTick) => runTask(`/api/devices/${id}/rpc/${method}`, params, onTick);
+
 export function wsURL(path) {
   return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + path;
 }

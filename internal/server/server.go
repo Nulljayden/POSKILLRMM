@@ -268,6 +268,7 @@ func (s *Server) routes() http.Handler {
 	// ---- meta ----
 	mux.HandleFunc("GET /api/meta", s.api("", s.handleMeta))
 	mux.HandleFunc("GET /api/dashboard", s.api("", s.handleDashboard))
+	mux.HandleFunc("GET /api/tasks/{id}", s.api("", s.handleGetTask))
 
 	// ---- devices ----
 	mux.HandleFunc("GET /api/devices", s.api("", s.handleListDevices))

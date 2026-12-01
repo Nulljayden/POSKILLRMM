@@ -91,8 +91,12 @@ func (s *Server) handleAppInstall(w http.ResponseWriter, r *http.Request, p *Pri
 	if !s.canDevice(p, "software.manage", id) {
 		return errForbidden
 	}
-	res, err := s.installApp(id, app)
 	s.audit(r, p, "app.install", id, app)
+	if wantsAsync(r) {
+		writeJSON(w, map[string]string{"task": s.startTask(p, func() (any, error) { return s.installApp(id, app) })})
+		return nil
+	}
+	res, err := s.installApp(id, app)
 	if err != nil {
 		return err
 	}

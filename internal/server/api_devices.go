@@ -386,12 +386,21 @@ func (s *Server) handleDeviceRPC(w http.ResponseWriter, r *http.Request, p *Prin
 	if method == "sw.action" || method == "sw.updates" {
 		timeout = 7200
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeout)*time.Second)
-	defer cancel()
-	res, err := s.hub.Call(ctx, id, method, json.RawMessage(body))
 	if !readOnlyRPC[method] {
 		s.audit(r, p, "rpc."+method, id, string(body))
 	}
+	if wantsAsync(r) {
+		tid := s.startTask(p, func() (any, error) {
+			ctx, cancel := ctxTimeout(timeout)
+			defer cancel()
+			return s.hub.Call(ctx, id, method, json.RawMessage(body))
+		})
+		writeJSON(w, map[string]string{"task": tid})
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeout)*time.Second)
+	defer cancel()
+	res, err := s.hub.Call(ctx, id, method, json.RawMessage(body))
 	if err != nil {
 		return err
 	}
@@ -405,11 +414,15 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request, p *Pr
 	if !s.canDevice(p, "agent.manage", id) {
 		return errForbidden
 	}
+	s.audit(r, p, "agent."+action, id, nil)
+	if wantsAsync(r) {
+		writeJSON(w, map[string]string{"task": s.startTask(p, func() (any, error) { return s.agentAction(id, action) })})
+		return nil
+	}
 	res, err := s.agentAction(id, action)
 	if err != nil {
 		return err
 	}
-	s.audit(r, p, "agent."+action, id, nil)
 	writeJSON(w, res)
 	return nil
 }
