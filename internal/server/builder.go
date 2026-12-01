@@ -409,10 +409,11 @@ case "$ARCH" in
   i386|i686) ARCH=386 ;;
   *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;
 esac
-TMP=$(mktemp -d)
+mkdir -p /var/lib/poskillrmm
+TMP=$(mktemp -d /var/lib/poskillrmm/setup.XXXXXX)
 trap 'rm -rf "$TMP"' EXIT
 URL="$DL/dl/$TOKEN/$OS/$ARCH"
-echo "Downloading PoskillRMM agent for $OS/$ARCH ..."
+echo "Downloading PoskillRMM agent for $OS/$ARCH (the first download of a build can take ~30s) ..."
 # When downloading via a LAN IP / self-signed certificate the download skips CA
 # validation; the agent itself then pins the certificate fingerprint ($PIN).
 INSECURE=""
@@ -426,8 +427,14 @@ else
   echo "curl or wget is required" >&2; exit 1
 fi
 chmod +x "$TMP/poskill-agent"
+echo "Downloaded $(wc -c < "$TMP/poskill-agent") bytes; checking binary ..."
+"$TMP/poskill-agent" version
 
-if [ "$WANT_IPMI" = "1" ] && ! command -v ipmitool >/dev/null 2>&1; then
+IS_TRUENAS=0
+{ [ -f /etc/version ] && grep -qi truenas /etc/version 2>/dev/null; } && IS_TRUENAS=1
+command -v midclt >/dev/null 2>&1 && IS_TRUENAS=1
+# TrueNAS ships ipmitool already and disables package managers - never touch them there.
+if [ "$IS_TRUENAS" = "0" ] && [ "$WANT_IPMI" = "1" ] && ! command -v ipmitool >/dev/null 2>&1; then
   echo "Installing ipmitool (optional, for IPMI features) ..."
   (command -v apt-get >/dev/null && apt-get install -y -qq ipmitool) || \
   (command -v dnf >/dev/null && dnf install -y -q ipmitool) || \

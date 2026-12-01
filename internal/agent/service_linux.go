@@ -6,8 +6,11 @@ import (
 	"os/exec"
 )
 
+// Preferred install location; on appliances with a read-only /usr (TrueNAS
+// SCALE 24.04+, some immutable distros) we fall back to /var/lib.
 const (
-	installBin  = "/usr/local/bin/poskill-agent"
+	installBinUsr = "/usr/local/bin/poskill-agent"
+	installBinVar = "/var/lib/poskillrmm/poskill-agent"
 	systemdUnit = "/etc/systemd/system/poskill-agent.service"
 	openrcInit  = "/etc/init.d/poskill-agent"
 )
@@ -16,8 +19,13 @@ func InstallService() error {
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("must run as root")
 	}
+	installBin := installBinUsr
 	if err := copySelf(installBin); err != nil {
-		return err
+		installBin = installBinVar
+		if err2 := copySelf(installBin); err2 != nil {
+			return fmt.Errorf("copy agent binary: %v; %v", err, err2)
+		}
+		fmt.Printf("%s is not writable (read-only /usr?), installed to %s\n", installBinUsr, installBin)
 	}
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		unit := `[Unit]
@@ -78,7 +86,8 @@ func Uninstall(purge bool) error {
 		exec.Command("rc-update", "del", "poskill-agent").Run()
 		os.Remove(openrcInit)
 	}
-	os.Remove(installBin)
+	os.Remove(installBinUsr)
+	os.Remove(installBinVar)
 	if purge {
 		os.RemoveAll(ConfigDir())
 	}
