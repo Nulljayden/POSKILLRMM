@@ -9,6 +9,8 @@ services:
     # Once a prebuilt image is published you can replace "build:" with:
     # image: ghcr.io/nulljayden/poskillrmm:latest
     image: poskillrmm:latest
+    # Always rebuild from GitHub on deploy / Edit -> Save, so updates are picked up.
+    pull_policy: build
     container_name: poskillrmm
     restart: unless-stopped
     ports:
