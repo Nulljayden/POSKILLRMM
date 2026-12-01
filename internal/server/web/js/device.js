@@ -1,7 +1,7 @@
 import {
   state, get, post, patch, del, rpc, rpcAsync, runTask, h, mount, can, canGlobal, on, toast, toastErr, field, select, checkbox, modal, confirmDlg,
   fmtAgo, fmtPct, fmtBytes, fmtRate, fmtTime, fmtDur, statusDot, kindTag, badge, table, spinner, errorBox, empty, meter,
-  lineChart, tabs, segmented, wsURL, copyBtn, download, loadDevices, loadGroups, osName,
+  agentOutdated, lineChart, tabs, segmented, wsURL, copyBtn, download, loadDevices, loadGroups, osName,
 } from './core.js';
 import { addBMCDialog } from './devices.js';
 
@@ -54,8 +54,17 @@ export async function devicePage(c, id, tab, params) {
   }
 
   const body = h('div');
+  const outdatedBar = agentOutdated(d) && online ? h('div', { class: 'card row between', style: { marginBottom: '12px', borderColor: 'var(--warn)' } },
+    h('span', badge('Agent outdated', 'warn'), ` This device runs agent ${d.agent_version.split('+')[0]}, the server is ${state.meta.version}. Newer features (e.g. Quick install) need an update.`),
+    P('agent.manage') ? h('button', {
+      class: 'btn primary', onclick: async (e) => {
+        e.target.disabled = true; e.target.replaceChildren(h('span', { class: 'spin' }), ' Updating…');
+        try { await runTask(`/api/devices/${id}/agent/update`); toast('Update sent — the agent restarts and reconnects in a few seconds', 'ok'); }
+        catch (err) { toastErr(err); e.target.disabled = false; e.target.textContent = 'Update agent now'; }
+      },
+    }, 'Update agent now') : null) : null;
   const tabBar = tabs(T.map(([k, l]) => ({ key: k, label: l })), tab, (k) => { history.replaceState(null, '', `#/devices/${id}/${k}`); show(k); });
-  mount(c.content, tabBar, body);
+  mount(c.content, outdatedBar, tabBar, body);
   const ctx = { id, d, info, perms, P, has, inv, parent, ipmiTarget, online };
   function show(k) {
     mount(body, spinner());
@@ -794,7 +803,7 @@ async function settings(el, ctx) {
   if (d.kind !== 'bmc') {
     const pol = info.policy.features || {};
     cards.push(h('div', { class: 'card' }, h('h2', 'Agent'),
-      h('dl', { class: 'kv' }, h('dt', 'Version'), h('dd', d.agent_version || '–'), h('dt', 'Transport'), h('dd', ctx.online ? info.connection.transport : 'offline'),
+      h('dl', { class: 'kv' }, h('dt', 'Version'), h('dd', d.agent_version || '–', agentOutdated(d) ? [' ', badge(`outdated — server is ${state.meta.version}`, 'warn')] : [' ', badge('up to date', 'ok')]), h('dt', 'Transport'), h('dd', ctx.online ? info.connection.transport : 'offline'),
         h('dt', 'Policy'), h('dd', `metrics every ${info.policy.metrics_interval}s, transport ${info.policy.transport || 'auto'}`)),
       h('h3', { style: { marginTop: '12px' } }, 'Features'),
       table({

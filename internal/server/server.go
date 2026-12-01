@@ -28,7 +28,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 // BuildID is a short hash of the running server binary (includes the embedded
 // web UI), shown in the UI so you can tell whether a rebuild took effect.

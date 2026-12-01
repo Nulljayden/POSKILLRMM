@@ -305,7 +305,7 @@ func (a *Agent) chooseTransport() string {
 func (a *Agent) hello(transport string) proto.Hello {
 	return proto.Hello{
 		DeviceID:      a.cfg.DeviceID,
-		AgentVersion:  Version,
+		AgentVersion:  Version + "+" + selfBuildID,
 		Features:      CompiledFeatures(),
 		LocalDisabled: a.cfg.DisabledFeatures,
 		Transport:     transport,

@@ -1,6 +1,6 @@
 import {
   state, get, post, put, patch, del, h, mount, can, canGlobal, on, toast, toastErr, field, select, checkbox, modal, confirmDlg,
-  fmtAgo, fmtPct, statusDot, kindTag, badge, table, loadGroups, loadDevices, osName, meter, segmented, empty,
+  agentOutdated, fmtAgo, fmtPct, statusDot, kindTag, badge, table, loadGroups, loadDevices, osName, meter, segmented, empty,
 } from './core.js';
 
 const KINDS = [['', 'All kinds'], ['bmc', 'IPMI / BMC'], ['host', 'Host OS'], ['vm', 'Virtual machines'], ['container', 'Containers']];
@@ -71,7 +71,7 @@ export async function devicesPage(c, params) {
         { key: 'mem', label: 'RAM', sort: (d) => d.latest?.mem_pct || 0, render: (d) => d.online && d.kind !== 'bmc' ? meter(d.latest?.mem_pct) : '' },
         { key: 'disk', label: 'Disk', sort: (d) => d.latest?.disk_pct || 0, render: (d) => d.online && d.kind !== 'bmc' ? meter(d.latest?.disk_pct) : '' },
         { key: 'last_seen', label: 'Last seen', render: (d) => d.kind === 'bmc' ? (d.ipmi_state ? badge('power ' + d.ipmi_state, d.ipmi_state === 'on' ? 'ok' : '') : badge('unreachable')) : (d.online ? badge(d.transport || 'online', 'ok') : h('span', { class: 'small muted' }, fmtAgo(d.last_seen))) },
-        { key: 'agent_version', label: 'Agent', render: (d) => h('span', { class: 'small muted' }, d.agent_version) },
+        { key: 'agent_version', label: 'Agent', render: (d) => agentOutdated(d) ? badge('outdated ' + d.agent_version.split('+')[0], 'warn') : h('span', { class: 'small muted', title: d.agent_version }, (d.agent_version || '').split('+')[0]) },
       ],
     });
     tbl.onSelect = (sel) => drawBulk(sel);

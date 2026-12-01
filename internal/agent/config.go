@@ -14,7 +14,7 @@ var (
 	EmbeddedPin      string
 	EmbeddedDisabled string // comma separated features disabled locally
 	EmbeddedFallback string // comma separated fallback server URLs (e.g. LAN address)
-	Version          = "1.0.0"
+	Version          = "1.1.0"
 )
 
 // Config is persisted on disk (root-only readable).

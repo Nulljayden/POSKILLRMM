@@ -166,6 +166,8 @@ export function fmtDur(s) {
   return Math.floor(s / 86400) + 'd ' + Math.floor((s % 86400) / 3600) + 'h';
 }
 export const fmtTime = (ts) => ts ? new Date(ts * 1000).toLocaleString() : '–';
+// agentOutdated: agent's base version differs from the server's
+export const agentOutdated = (d) => d.kind !== 'bmc' && d.agent_version && state.meta?.version && d.agent_version.split('+')[0] !== state.meta.version;
 export const osName = (d) => d.kind === 'bmc' ? 'BMC' : [d.platform || d.os, d.platform_version].filter(Boolean).join(' ') || d.os || '–';
 
 // ---------- widgets ----------
