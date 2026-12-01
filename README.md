@@ -189,6 +189,25 @@ poskill-agent uninstall
 
 ---
 
+### Windows code signing (Smart App Control / SmartScreen)
+
+Windows 11 **Smart App Control** blocks unsigned programs it has no reputation for, and every PoskillRMM build is
+unique (it embeds your server and token), so unsigned agents get blocked — at install and on every update.
+Agents now test-launch an update before swapping it in, so a blocked update leaves the current agent running.
+
+To fix it for good, have the server sign Windows agents with an Authenticode certificate that chains to a trusted CA:
+
+| Option | Cost | Setup |
+|---|---|---|
+| **Azure Trusted Signing** (recommended for individuals / small orgs where available) | ~US$10 / month | Sign with `jsign` via `RMM_SIGN_COMMAND` |
+| OV / EV code-signing certificate (Sectigo, DigiCert, SSL.com…) | ~US$200–600 / year | Export to `.pfx` (or cloud HSM) |
+
+- `.pfx`: mount it into the container and set `RMM_SIGN_PFX=/data/codesign.pfx`, `RMM_SIGN_PASSWORD=...` (optional `RMM_SIGN_TIMESTAMP`). Signed with the bundled `osslsigncode`.
+- Anything else (Azure Trusted Signing, HSM): `RMM_SIGN_COMMAND='jsign --storetype TRUSTEDSIGNING --keystore <region>.codesigning.azure.net --storepass "$AZ_TOKEN" --alias <account>/<profile> {file}'`.
+
+Self-signed certificates do **not** satisfy Smart App Control. The alternative is turning Smart App Control off on the machine
+(Windows Security → App & browser control); on many Windows builds it cannot be turned back on without a reset.
+
 ## Permissions
 
 44 permissions in 12 areas (devices, monitoring, console, files, software, backstage, automation, alerts, IPMI, virtualization, agents, administration). Examples:

@@ -18,7 +18,7 @@ RUN set -e; mkdir -p /out/agents; \
 # The runtime keeps the Go toolchain so the server can compile agents tailored
 # to each enrollment token's feature set and OS/arch (no internet needed).
 FROM golang:1.26-bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata ipmitool && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata ipmitool osslsigncode && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /go/pkg/mod /go/pkg/mod
 COPY --from=build /root/.cache/go-build /root/.cache/go-build

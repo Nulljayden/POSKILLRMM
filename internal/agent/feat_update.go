@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"time"
@@ -55,6 +56,10 @@ func agentUpdate(ctx context.Context, a *Agent, raw json.RawMessage) (any, error
 		return nil, fmt.Errorf("download: %s", resp.Status)
 	}
 	tmp := exe + ".new"
+	if runtime.GOOS == "windows" {
+		// keep an .exe extension so Windows can test-launch it
+		tmp = strings.TrimSuffix(exe, ".exe") + ".new.exe"
+	}
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
 		return nil, err
@@ -69,6 +74,20 @@ func agentUpdate(ctx context.Context, a *Agent, raw json.RawMessage) (any, error
 	if hex.EncodeToString(h.Sum(nil)) != strings.ToLower(p.SHA256) {
 		os.Remove(tmp)
 		return nil, errors.New("checksum mismatch, update aborted")
+	}
+	// Pre-flight: make sure the OS will actually run the new binary before
+	// swapping it in. Windows Smart App Control / AppLocker / antivirus can
+	// block unsigned executables; if so, keep running the current version.
+	tctx, tcancel := context.WithTimeout(ctx, 30*time.Second)
+	vout, verr := exec.CommandContext(tctx, tmp, "version").CombinedOutput()
+	tcancel()
+	if verr != nil || !strings.Contains(string(vout), ".") {
+		os.Remove(tmp)
+		hint := ""
+		if runtime.GOOS == "windows" {
+			hint = " — Windows blocked it (Smart App Control, Defender or AppLocker). Sign the agent (see README: code signing) or allow it; the current agent keeps running"
+		}
+		return nil, fmt.Errorf("new agent binary failed to start: %v %s%s", verr, strings.TrimSpace(string(vout)), hint)
 	}
 	if runtime.GOOS == "windows" {
 		os.Remove(exe + ".old")

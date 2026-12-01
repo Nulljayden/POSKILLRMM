@@ -125,7 +125,7 @@ func (b *builder) Build(ctx context.Context, sp BuildSpec) (*BuildResult, error)
 	if !b.toolchain() {
 		return b.prebuilt(sp, name)
 	}
-	keyRaw := strings.Join([]string{Version, sp.OS, sp.Arch, strings.Join(sp.Features, ","), sp.Server, sp.Token, sp.Pin, sp.Fallback}, "|")
+	keyRaw := strings.Join([]string{Version, sp.OS, sp.Arch, strings.Join(sp.Features, ","), sp.Server, sp.Token, sp.Pin, sp.Fallback, b.s.signingID(sp.OS)}, "|")
 	sum := sha256.Sum256([]byte(keyRaw))
 	key := hex.EncodeToString(sum[:])[:24]
 	dir := filepath.Join(b.s.cfg.DataDir, "builds", key)
@@ -171,6 +171,12 @@ func (b *builder) Build(ctx context.Context, sp BuildSpec) (*BuildResult, error)
 		return nil, errStatus(500, "agent build failed: %v: %s", err, strings.TrimSpace(string(o)))
 	}
 	log.Printf("built agent %s/%s features=%v in %s", sp.OS, sp.Arch, sp.Features, time.Since(start).Round(time.Millisecond))
+	if sp.OS == "windows" && b.s.signingID("windows") != "" {
+		if err := b.s.signWindows(bctx, out); err != nil {
+			os.RemoveAll(dir)
+			return nil, errStatus(500, "code signing failed: %v", err)
+		}
+	}
 	return finishBuild(out, sp, true)
 }
 
@@ -314,6 +320,7 @@ func (s *Server) handleRevokeEnrollToken(w http.ResponseWriter, r *http.Request,
 func (s *Server) handleBuilderInfo(w http.ResponseWriter, r *http.Request, p *Principal) error {
 	writeJSON(w, map[string]any{
 		"toolchain":  s.builder.toolchain(),
+		"signed":     s.signingID("windows") != "",
 		"targets":    buildTargets,
 		"public_url": s.cfg.PublicURL,
 		"all_urls":   s.allURLs(),

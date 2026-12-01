@@ -14,6 +14,7 @@ export async function deployPage(c) {
       h('dl', { class: 'kv' },
         h('dt', 'Server URL'), h('dd', h('code', location.origin), ' ', badge('this session', 'accent'), (info.all_urls || []).filter((u) => u !== location.origin).length ? h('div', { class: 'small muted' }, 'Fail-over addresses given to agents: ', (info.all_urls || []).filter((u) => u !== location.origin).join(', ')) : null),
         h('dt', 'TLS'), h('dd', info.tls_mode, info.tls_mode === 'selfsigned' ? [' — agents pin certificate ', h('code', { class: 'small' }, info.cert_pin)] : null),
+        h('dt', 'Windows signing'), h('dd', info.signed ? badge('Windows agents are code-signed', 'ok') : [badge('unsigned', 'warn'), h('span', { class: 'small muted' }, ' — Windows Smart App Control will block the agent and its updates. See README → Code signing.')]),
         h('dt', 'Agent builder'), h('dd', info.toolchain ? badge('custom builds per feature set', 'ok') : badge('prebuilt agents (features restricted by policy and local hard-disable)', 'warn')))),
     h('div', { class: 'card' }, h('h2', 'Enrollment tokens'),
       h('p', { class: 'muted small' }, 'A token decides which features are compiled into the agent, which groups new devices join, and how long it may be used.'),
