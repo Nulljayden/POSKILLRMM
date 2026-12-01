@@ -1,6 +1,9 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"context"
 	"crypto/tls"
 	"database/sql"
@@ -26,6 +29,23 @@ import (
 var webFS embed.FS
 
 const Version = "1.0.0"
+
+// BuildID is a short hash of the running server binary (includes the embedded
+// web UI), shown in the UI so you can tell whether a rebuild took effect.
+var BuildID = func() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "dev"
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		return "dev"
+	}
+	defer f.Close()
+	h := sha256.New()
+	io.Copy(h, f)
+	return hex.EncodeToString(h.Sum(nil))[:8]
+}()
 
 type Server struct {
 	cfg        *Config
@@ -108,7 +128,7 @@ func Run(cfg *Config) error {
 			}
 		}()
 	}
-	log.Printf("PoskillRMM server %s listening on %s (TLS mode: %s) — public URL %s", Version, cfg.Listen, cfg.TLSMode, cfg.PublicURL)
+	log.Printf("PoskillRMM server %s (build %s) listening on %s (TLS mode: %s) — public URL %s", Version, BuildID, cfg.Listen, cfg.TLSMode, cfg.PublicURL)
 	if s.certPin != "" {
 		log.Printf("self-signed certificate (used for LAN/IP access) SHA-256 fingerprint, pinned by agents: %s", s.certPin)
 	}

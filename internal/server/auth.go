@@ -296,7 +296,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, p *Principal) 
 		"id": u.ID, "username": u.Username, "display_name": u.Display, "email": u.Email,
 		"superadmin": p.Super, "totp_enabled": u.Totp != "", "auth_source": u.Src,
 		"permissions": p.PermList(), "csrf": csrf, "must_setup_2fa": s.mustSetup2FA(p.UserID),
-		"site_name": g["site_name"], "version": Version,
+		"site_name": g["site_name"], "version": Version, "build": BuildID,
 	})
 	return nil
 }

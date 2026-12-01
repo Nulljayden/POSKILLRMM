@@ -88,7 +88,7 @@ function buildShell() {
   const sidebar = h('aside', { class: 'sidebar' },
     h('div', { class: 'brand' }, h('span', { class: 'logo' }, 'P'), state.me.site_name || 'PoskillRMM'),
     navEl,
-    h('div', { class: 'sidefoot' }, connDot, h('span', 'Live'), h('span', { style: { flex: 1 } }), h('span', 'v' + (state.me.version || ''))));
+    h('div', { class: 'sidefoot' }, connDot, h('span', 'Live'), h('span', { style: { flex: 1 } }), h('span', { title: 'server build ' + (state.me.build || '') }, 'v' + (state.me.version || '') + ' · ' + (state.me.build || ''))));
   const title = h('h1');
   const actions = h('div', { class: 'row' });
   const userBtn = h('a', { href: '#/profile', class: 'btn ghost' }, '👤 ', state.me.display_name || state.me.username);
