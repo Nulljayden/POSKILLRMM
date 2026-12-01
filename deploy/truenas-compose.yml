@@ -1,6 +1,6 @@
 # TrueNAS SCALE: Apps -> Discover Apps -> ⋮ -> Install via YAML. Paste this file.
 # 1. Change the host path under "volumes" to a dataset on your pool.
-# 2. Set RMM_PUBLIC_URL / RMM_ACME_EMAIL.
+# 2. Set RMM_PUBLIC_URL / RMM_LOCAL_URLS. Cloudflare Tunnel: service https://<truenas-ip>:30725, No TLS Verify = on.
 # The first start builds the image from GitHub (takes ~5-10 minutes).
 services:
   poskillrmm:
@@ -14,15 +14,17 @@ services:
     container_name: poskillrmm
     restart: unless-stopped
     ports:
-      - "30725:443"   # HTTPS: web UI + agents (router: forward WAN 443 -> 30725)
-      - "30724:80"    # HTTP: redirect + Let's Encrypt (router: forward WAN 80 -> 30724)
+      - "30725:443"   # HTTPS: LAN access + Cloudflare Tunnel origin
+      - "30724:80"    # HTTP -> HTTPS redirect on the LAN
     environment:
+      # Public name served by Cloudflare Tunnel (Cloudflare provides the public certificate).
       RMM_PUBLIC_URL: "https://rmm.poskill.net"
-      # LAN address: TrueNAS IP + the HTTPS port above. Agents fail over to it,
-      # and browsers can use it (self-signed certificate warning is expected).
-      RMM_LOCAL_URLS: "https://TRUENAS-IP:30725"
-      RMM_TLS_MODE: "acme"
-      RMM_ACME_EMAIL: "admin@poskill.net"
+      # LAN address: works directly over HTTPS; agents fail over to it.
+      RMM_LOCAL_URLS: "https://10.0.10.69:30725"
+      # Own self-signed cert for the LAN; the tunnel connects with "No TLS Verify".
+      RMM_TLS_MODE: "selfsigned"
+      # Real client IPs from Cloudflare (CF-Connecting-IP) for audit log / rate limits.
+      RMM_TRUST_PROXY: "true"
       RMM_ADMIN_USER: "admin"
       TZ: "UTC"
     volumes:

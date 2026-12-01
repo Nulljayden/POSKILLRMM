@@ -395,6 +395,9 @@ func readJSON(r *http.Request, v any) error {
 
 func (s *Server) clientIP(r *http.Request) string {
 	if s.cfg.TrustProxy {
+		if cf := r.Header.Get("CF-Connecting-IP"); cf != "" { // Cloudflare Tunnel
+			return cf
+		}
 		if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
 			return strings.TrimSpace(strings.Split(xf, ",")[0])
 		}
