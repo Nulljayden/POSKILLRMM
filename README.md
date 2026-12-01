@@ -92,6 +92,12 @@ Open `RMM_PUBLIC_URL`, sign in as `admin`, then **Profile → set a password + 2
 | `RMM_DATA_DIR` | `/data` (Docker) | database, certs, encryption key, build cache |
 | `RMM_TRUST_PROXY` | `false` | honour `X-Forwarded-For` (auto-on in proxy mode) |
 
+**Forgot the admin password?** The first one is in `/data/initial-admin-password.txt`. Or reset it (also clears 2FA):
+
+```bash
+docker exec poskillrmm /app/poskill-server reset-password admin
+```
+
 **Back up `/data`.** It holds `rmm.db` (SQLite, WAL) and `secret.key` (encrypts BMC passwords, SSO and SMTP secrets).
 
 ### TrueNAS SCALE
