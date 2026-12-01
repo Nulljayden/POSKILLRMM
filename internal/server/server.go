@@ -379,7 +379,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		code = 404
 		err = errNotFound
 	} else if errors.Is(err, context.DeadlineExceeded) {
-		code = 504
+		code = 408
 		err = errors.New("timed out waiting for the device")
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -469,7 +469,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request, p *Pr
 
 func (s *Server) handleTestNotify(w http.ResponseWriter, r *http.Request, p *Principal) error {
 	if err := s.notify("PoskillRMM test notification from "+p.Username, "", "critical", false); err != nil {
-		return errStatus(502, "%v", err)
+		return errStatus(422, "%v", err)
 	}
 	writeJSON(w, map[string]bool{"ok": true})
 	return nil

@@ -171,7 +171,7 @@ func (h *Hub) Call(ctx context.Context, deviceID, method string, params any) (js
 	select {
 	case m := <-ch:
 		if m.Error != "" {
-			return nil, errStatus(502, "%s", m.Error)
+			return nil, errStatus(422, "%s", m.Error)
 		}
 		return m.Data, nil
 	case <-ctx.Done():
@@ -196,7 +196,7 @@ func (h *Hub) OpenStream(ctx context.Context, deviceID, kind string, params any)
 	case fc := <-w.ch:
 		return fc, nil
 	case <-cctx.Done():
-		return nil, errStatus(504, "agent did not open the stream in time")
+		return nil, errStatus(408, "agent did not open the stream in time")
 	}
 }
 

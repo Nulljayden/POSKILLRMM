@@ -525,10 +525,10 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, p *P
 		Error string `json:"error"`
 	}
 	if t != proto.FrameText || json.Unmarshal(d, &hdr) != nil {
-		return errStatus(502, "bad stream header")
+		return errStatus(422, "bad stream header")
 	}
 	if hdr.Error != "" {
-		return errStatus(502, "%s", hdr.Error)
+		return errStatus(422, "%s", hdr.Error)
 	}
 	s.audit(r, p, "file.download", id, path)
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -566,7 +566,7 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request, p *Pri
 		return err
 	}
 	if t != proto.FrameText || !strings.Contains(string(d), "ready") {
-		return errStatus(502, "%s", string(d))
+		return errStatus(422, "%s", string(d))
 	}
 	buf := make([]byte, 256<<10)
 	var total int64
@@ -590,7 +590,7 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request, p *Pri
 	var res map[string]any
 	json.Unmarshal(d, &res)
 	if e, ok := res["error"].(string); ok {
-		return errStatus(502, "%s", e)
+		return errStatus(422, "%s", e)
 	}
 	s.audit(r, p, "file.upload", id, map[string]any{"path": path, "bytes": total})
 	writeJSON(w, res)

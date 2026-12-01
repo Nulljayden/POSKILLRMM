@@ -19,7 +19,11 @@ export async function api(method, path, body, opts = {}) {
   const text = await res.text();
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
-    const msg = (data && data.error) || res.statusText || 'request failed';
+    let msg = data && data.error;
+    if (!msg) {
+      const hint = { 502: 'server or tunnel unreachable', 503: 'server unavailable', 504: 'gateway timeout', 524: 'Cloudflare timeout', 413: 'upload too large for the proxy' }[res.status];
+      msg = `HTTP ${res.status}${res.statusText ? ' ' + res.statusText : ''}${hint ? ' — ' + hint : ''}`;
+    }
     if (res.status === 401 && !opts.noRedirect && !path.startsWith('/api/auth')) {
       location.hash = '#/login';
     }
