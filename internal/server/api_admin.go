@@ -431,7 +431,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request, p *Pr
 			if pr.ID == "" {
 				pr.ID = strings.ToLower(randHex(4))
 			}
-			pr.Issuer = strings.TrimRight(pr.Issuer, "/")
+			pr.Issuer = strings.TrimSpace(pr.Issuer)
 			if pr.ClientSecret == masked || pr.ClientSecret == "" {
 				pr.ClientSecret = old[pr.ID]
 			} else {

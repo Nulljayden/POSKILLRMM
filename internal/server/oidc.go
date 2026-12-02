@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -61,12 +62,65 @@ func (m *oidcManager) provider(ctx context.Context, p SSOProvider) (*oidc.Provid
 	if pr, ok := m.cache[key]; ok {
 		return pr, nil
 	}
-	pr, err := oidc.NewProvider(ctx, p.Issuer)
+	pr, err := discoverIssuer(ctx, p.Issuer)
 	if err != nil {
 		return nil, err
 	}
 	m.cache[key] = pr
 	return pr, nil
+}
+
+// discoverIssuer runs OIDC discovery. Providers differ on whether the issuer
+// ends with "/" (Authentik does, most don't) and go-oidc requires an exact
+// match, so try the URL as entered, then with / without the trailing slash.
+func discoverIssuer(ctx context.Context, issuer string) (*oidc.Provider, error) {
+	issuer = strings.TrimSpace(issuer)
+	tries := []string{issuer}
+	if strings.HasSuffix(issuer, "/") {
+		tries = append(tries, strings.TrimRight(issuer, "/"))
+	} else {
+		tries = append(tries, issuer+"/")
+	}
+	var firstErr error
+	for _, iss := range tries {
+		pr, err := oidc.NewProvider(ctx, iss)
+		if err == nil {
+			return pr, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return nil, firstErr
+}
+
+// ssoFail sends the browser back to the login page with a readable message
+// (an error status would be replaced by the reverse proxy's own error page).
+func ssoFail(w http.ResponseWriter, r *http.Request, msg string) {
+	log.Printf("SSO login failed: %s", msg)
+	http.Redirect(w, r, "/#/login?error="+url.QueryEscape("Single sign-on failed: "+msg), http.StatusFound)
+}
+
+func (s *Server) handleSSOTest(w http.ResponseWriter, r *http.Request, p *Principal) error {
+	var req struct {
+		Issuer string `json:"issuer"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	pr, err := discoverIssuer(ctx, req.Issuer)
+	if err != nil {
+		return errStatus(422, "discovery failed: %v", err)
+	}
+	var claims struct {
+		Issuer string `json:"issuer"`
+	}
+	pr.Claims(&claims)
+	ep := pr.Endpoint()
+	writeJSON(w, map[string]string{"issuer": claims.Issuer, "authorization_endpoint": ep.AuthURL, "token_endpoint": ep.TokenURL})
+	return nil
 }
 
 func (m *oidcManager) invalidate() {
@@ -131,7 +185,7 @@ func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.findProvider(r.PathValue("id"))
 	if !ok {
-		http.Error(w, "unknown SSO provider", 404)
+		ssoFail(w, r, "this provider is unknown or disabled")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -139,7 +193,7 @@ func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 	origin := s.requestOrigin(r)
 	oc, _, err := s.oauthConfig(ctx, p, origin)
 	if err != nil {
-		http.Error(w, "SSO provider unavailable: "+err.Error(), 502)
+		ssoFail(w, r, "could not reach the identity provider ("+err.Error()+")")
 		return
 	}
 	state, nonce, verifier := randToken(24), randToken(24), oauth2.GenerateVerifier()
@@ -155,10 +209,7 @@ func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
-	fail := func(msg string) {
-		log.Printf("SSO login failed: %s", msg)
-		http.Redirect(w, r, "/#/login?error="+strings.ReplaceAll(msg, " ", "+"), http.StatusFound)
-	}
+	fail := func(msg string) { ssoFail(w, r, msg) }
 	if e := r.URL.Query().Get("error"); e != "" {
 		fail(e + ": " + r.URL.Query().Get("error_description"))
 		return

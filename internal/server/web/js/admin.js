@@ -199,7 +199,11 @@ async function sso(el) {
       title: p.id ? `Edit ${p.name}` : 'Add SSO provider (OpenID Connect)', size: 'wide',
       body: h('div', p.id ? null : field('Template', tpl),
         h('div', { class: 'grid g2' },
-          h('div', field('Button label', inp('name', { placeholder: 'Microsoft' })), field('Issuer URL', inp('issuer')), field('Client ID', inp('client_id')),
+          h('div', field('Button label', inp('name', { placeholder: 'Microsoft' })), field('Issuer URL', h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, inp('issuer', { style: { flex: 1 } }),
+            h('button', { class: 'btn sm', onclick: async (ev) => {
+              ev.preventDefault();
+              try { const r = await post('/api/settings/sso/test', { issuer: f.issuer.value }); toast('OK — issuer ' + r.issuer, 'ok'); if (r.issuer && r.issuer !== f.issuer.value) f.issuer.value = r.issuer; } catch (e) { toastErr(e); }
+            } }, 'Test')), 'The exact issuer from the provider (Test fills it in, including any trailing slash)'), field('Client ID', inp('client_id')),
             field('Client secret', inp('client_secret', { type: 'password', autocomplete: 'new-password' })), field('Scopes', inp('scopes'))),
           h('div', field('Username claim', inp('username_claim')), field('Groups claim', inp('groups_claim'), 'Map these values to user groups in User groups → SSO mapping'),
             field('Superadmin group values', inp('superadmin_values', { placeholder: 'optional, comma separated' })),
