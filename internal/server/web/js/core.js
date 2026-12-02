@@ -450,3 +450,30 @@ export function describeTarget(t) {
   if (t.devices?.length) parts.push(`${t.devices.length} device(s)`);
   return (parts.join(' + ') || 'nothing') + (t.os ? ` (${t.os})` : '');
 }
+
+// ---------- clipboard ----------
+export const clipPref = {
+  get: (k, d) => { try { const v = localStorage.getItem('clip.' + k); return v === null ? d : v === '1'; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem('clip.' + k, v ? '1' : '0'); } catch {} },
+};
+// clipWrite puts text on the local clipboard (falls back to execCommand).
+export async function clipWrite(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    try {
+      const ta = h('textarea', { style: { position: 'fixed', opacity: 0 } }, text);
+      document.body.append(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+    } catch { return false; }
+  }
+}
+// clipRead reads the local clipboard; null when the browser does not allow it
+// (e.g. Firefox), in which case callers offer a paste box instead.
+export async function clipRead() {
+  if (!navigator.clipboard || !navigator.clipboard.readText) return null;
+  try { return await navigator.clipboard.readText(); } catch { return null; }
+}
+// pasteDialog lets the user paste with Ctrl+V when direct clipboard access is blocked.
+export function pasteDialog(title, onText) {
+  const ta = h('textarea', { placeholder: 'Press Ctrl+V / Cmd+V here', style: { minHeight: '160px' } });
+  modal({ title, body: h('div', h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Your browser does not allow reading the clipboard directly — paste it here.'), ta),
+    actions: [{ label: 'Cancel' }, { label: 'Send', class: 'primary', onClick: () => onText(ta.value) }] });
+}

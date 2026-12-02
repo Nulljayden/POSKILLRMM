@@ -1,7 +1,7 @@
 import {
   state, get, post, patch, del, rpc, rpcAsync, runTask, h, mount, can, canGlobal, on, toast, toastErr, field, select, checkbox, modal, confirmDlg,
   fmtAgo, fmtPct, fmtBytes, fmtRate, fmtTime, fmtDur, statusDot, kindTag, badge, table, spinner, errorBox, empty, meter,
-  agentOutdated, lineChart, tabs, segmented, wsURL, copyBtn, download, loadDevices, loadGroups, osName,
+  agentOutdated, clipPref, clipWrite, clipRead, pasteDialog, lineChart, tabs, segmented, wsURL, copyBtn, download, loadDevices, loadGroups, osName,
 } from './core.js';
 import { addBMCDialog } from './devices.js';
 
@@ -208,13 +208,36 @@ function xtermSession(container, url, banner) {
   };
   ws.onclose = () => term.writeln('\r\n\x1b[90m[disconnected]\x1b[0m');
   term.onData((s) => { if (ws.readyState === 1) ws.send(enc.encode(s)); });
+  const sendText = (t) => { if (t && ws.readyState === 1) term.paste(t); };
+  const copySel = async () => { const t = term.getSelection(); if (t && await clipWrite(t)) toast('Copied to your clipboard', 'ok'); };
+  const paste = async () => { const t = await clipRead(); if (t === null) pasteDialog('Paste into terminal', sendText); else sendText(t); term.focus(); };
+  // Ctrl+Shift+C / Ctrl+Shift+V (Cmd+C / Cmd+V on macOS)
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type !== 'keydown') return true;
+    const mod = (e.ctrlKey && e.shiftKey) || e.metaKey;
+    if (mod && (e.key === 'C' || e.key === 'c') && term.hasSelection()) { e.preventDefault(); copySel(); return false; }
+    if (mod && (e.key === 'V' || e.key === 'v')) { e.preventDefault(); paste(); return false; }
+    return true;
+  });
+  term.onSelectionChange(() => { if (clipPref.get('termCopyOnSelect', false) && term.hasSelection()) clipWrite(term.getSelection()); });
+  container.addEventListener('contextmenu', (e) => { if (clipPref.get('termRightPaste', true)) { e.preventDefault(); if (term.hasSelection()) copySel(); else paste(); } });
   term.onBinary((s) => { if (ws.readyState === 1) ws.send(Uint8Array.from(s, (c) => c.charCodeAt(0))); });
   const resize = () => { try { fit.fit(); } catch {} if (ws.readyState === 1) ws.send(JSON.stringify({ resize: [term.cols, term.rows] })); };
   const ro = new ResizeObserver(resize);
   ro.observe(container);
   const iv = setInterval(() => { if (!container.isConnected) { clearInterval(iv); ro.disconnect(); ws.close(); term.dispose(); } }, 1000);
   term.focus();
-  return { term, ws, close: () => { ws.close(); } };
+  return { term, ws, copySel, paste, close: () => { ws.close(); } };
+}
+
+// clipboard controls for terminal-style sessions
+function termClipBar(getSess) {
+  const cos = checkbox('Copy on select', clipPref.get('termCopyOnSelect', false), { onchange: (e) => clipPref.set('termCopyOnSelect', e.target.checked) });
+  const rcp = checkbox('Right-click copies / pastes', clipPref.get('termRightPaste', true), { onchange: (e) => clipPref.set('termRightPaste', e.target.checked) });
+  return h('span', { class: 'row' },
+    h('button', { class: 'btn', title: 'Ctrl+Shift+C', onclick: () => getSess()?.copySel() }, '⧉ Copy'),
+    h('button', { class: 'btn', title: 'Ctrl+Shift+V', onclick: () => getSess()?.paste() }, '📋 Paste'),
+    cos.el, rcp.el);
 }
 
 async function terminal(el, ctx) {
@@ -232,7 +255,8 @@ async function terminal(el, ctx) {
   const full = h('button', { class: 'btn', onclick: () => { box.classList.toggle('full'); setTimeout(() => sess?.term.focus(), 50); } }, '⤢ Fullscreen');
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.ctrlKey) box.classList.remove('full'); });
   mount(el, h('div', { class: 'row', style: { marginBottom: '10px' } }, shell, h('button', { class: 'btn primary', onclick: connect }, 'Reconnect'), full,
-    h('span', { class: 'muted small' }, 'Ctrl+Esc leaves fullscreen. Sessions are audited.')), box);
+    termClipBar(() => sess),
+    h('span', { class: 'muted small' }, 'Ctrl+Shift+C / Ctrl+Shift+V copy & paste. Ctrl+Esc leaves fullscreen. Sessions are audited.')), box);
   connect();
 }
 
@@ -647,7 +671,8 @@ async function ipmi(el, ctx) {
         const box = h('div', { class: 'term', style: { height: '50vh' } });
         e.target.closest('.card').append(box);
         e.target.remove();
-        xtermSession(box, wsURL(`/api/devices/${tid}/ipmi/sol`), 'Opening SOL session (lanplus)… type ~. to leave');
+        const sol = xtermSession(box, wsURL(`/api/devices/${tid}/ipmi/sol`), 'Opening SOL session (lanplus)… type ~. to leave');
+        box.before(h('div', { style: { margin: '8px 0' } }, termClipBar(() => sol)));
       },
     }, 'Open console')),
     h('p', { class: 'muted small' }, 'Requires ipmitool on the proxy agent and SOL enabled in the BMC / BIOS console redirection.')) : null;
@@ -682,13 +707,42 @@ async function remote(el, ctx) {
   const vpass = h('input', { type: 'password', placeholder: 'VNC password (if any)', autocomplete: 'off' });
   const screen = h('div', { class: 'vnc hidden' });
   let rfb = null;
+  // clipboard: VNC carries it in-protocol (works with TightVNC, x11vnc, TigerVNC, macOS)
+  let share = clipPref.get('vncShare', false);
+  let lastRemote = '', lastSent = '';
+  const clipText = h('textarea', { placeholder: 'Device clipboard appears here. Type or paste text and click "Send to device".', style: { minHeight: '70px', fontFamily: 'var(--mono)', fontSize: '12px' } });
+  const sendToDevice = (t) => {
+    if (!rfb || t === undefined || t === null) return;
+    rfb.clipboardPasteFrom(t); lastSent = t;
+  };
+  const pushLocal = async () => {
+    if (!share || !rfb) return;
+    const t = await clipRead();
+    if (t !== null && t !== lastSent && t !== lastRemote) { sendToDevice(t); clipText.value = t; }
+  };
+  const shareCb = checkbox(h('span', h('b', 'Share clipboard'), h('span', { class: 'muted small' }, ' — device copies land in your clipboard; your clipboard is sent when you click into the remote screen')), share,
+    { onchange: async (e) => { share = e.target.checked; clipPref.set('vncShare', share); if (share) pushLocal(); } });
+  const clipBar = h('div', { class: 'stack hidden', style: { marginTop: '10px' } },
+    shareCb.el, clipText,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn sm', onclick: () => { sendToDevice(clipText.value); toast('Sent to device clipboard', 'ok'); } }, '⇧ Send to device'),
+      h('button', { class: 'btn sm', onclick: async () => { const t = await clipRead(); if (t === null) pasteDialog('Send to device clipboard', (x) => { clipText.value = x; sendToDevice(x); }); else { clipText.value = t; sendToDevice(t); toast('Sent your clipboard to the device', 'ok'); } } }, '📋 Send my clipboard'),
+      h('button', { class: 'btn sm', onclick: async () => { if (await clipWrite(clipText.value)) toast('Copied to your clipboard', 'ok'); } }, '⧉ Copy device clipboard'),
+      h('span', { class: 'small muted' }, 'Text only.')));
+  screen.addEventListener('mouseenter', pushLocal);
+  window.addEventListener('focus', () => { if (screen.isConnected) pushLocal(); });
   const vnc = () => {
     if (rfb) { try { rfb.disconnect(); } catch {} }
     screen.classList.remove('hidden'); screen.replaceChildren();
     try {
       rfb = new RFB(screen, wsURL(`/api/devices/${id}/tunnel?host=${encodeURIComponent(vhost.value)}&port=${vport.value}`), { credentials: { password: vpass.value }, wsProtocols: ['binary'] });
       rfb.scaleViewport = true; rfb.resizeSession = vmode === 'virtual';
-      rfb.addEventListener('disconnect', (e) => toast(e.detail.clean ? 'VNC disconnected' : 'VNC connection failed', e.detail.clean ? 'info' : 'error'));
+      rfb.addEventListener('disconnect', (e) => { clipBar.classList.add('hidden'); toast(e.detail.clean ? 'VNC disconnected' : 'VNC connection failed', e.detail.clean ? 'info' : 'error'); });
+      rfb.addEventListener('connect', () => { clipBar.classList.remove('hidden'); pushLocal(); });
+      rfb.addEventListener('clipboard', (e) => {
+        const t = e.detail.text; lastRemote = t; clipText.value = t;
+        if (share) clipWrite(t);
+      });
       rfb.addEventListener('credentialsrequired', () => { const p = window.prompt('VNC password'); if (p !== null) rfb.sendCredentials({ password: p }); });
     } catch (e) { toastErr(e); }
   };
@@ -772,7 +826,7 @@ async function remote(el, ctx) {
       h('div', { class: 'row' }, vhost, vport, vpass, h('button', { class: 'btn primary', onclick: vnc }, 'Connect'),
         h('button', { class: 'btn', onclick: () => rfb && rfb.sendCtrlAltDel() }, 'Send Ctrl+Alt+Del'),
         h('button', { class: 'btn', onclick: () => screen.requestFullscreen && screen.requestFullscreen() }, '⤢ Fullscreen')),
-      h('div', { style: { marginTop: '10px' } }, screen)),
+      h('div', { style: { marginTop: '10px' } }, screen), clipBar),
     h('div', { class: 'card' }, h('h2', 'Native clients (RDP, SSH, SMB, web UIs…)'),
       h('p', { class: 'muted small' }, 'Run the agent binary on your own computer as a tunnel client. Create an API token under Profile. Works with mstsc, PuTTY/OpenSSH, WinSCP, browsers, etc.'),
       h('div', { class: 'row' }, h('span', 'Service'), tport, h('span', 'on'), thost, h('span', 'local port'), lport), h('div', { style: { marginTop: '10px' } }, cmdOut)));
