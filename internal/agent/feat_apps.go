@@ -21,6 +21,7 @@ func init() {
 	register("software", map[string]rpcFunc{
 		"apps.catalog": appsCatalog,
 		"apps.install": appsInstall,
+		"apps.remove":  appsRemove,
 	}, nil)
 }
 
@@ -60,7 +61,13 @@ func appsCatalog(ctx context.Context, a *Agent, raw json.RawMessage) (any, error
 	ipmi := appInfo{ID: "ipmitool", Name: "ipmitool", Description: "Needed for IPMI lanplus/lan and Serial-over-LAN when this agent proxies BMCs.", Supported: osn != "windows", Installed: have("ipmitool")}
 	smart := appInfo{ID: "smartmontools", Name: "smartmontools", Description: "Disk health (SMART) — smartctl.", Supported: true, Installed: have("smartctl") || have("smartctl.exe")}
 	iperf := appInfo{ID: "iperf3", Name: "iperf3", Description: "LAN throughput testing.", Supported: osn != "windows", Installed: have("iperf3")}
-	return []appInfo{vnc, ssh, ipmi, smart, iperf}, nil
+	vsup, vnote := vdeskSupport()
+	vd := appInfo{ID: "vdesktop", Name: "Virtual desktop (hidden session)", Description: "A separate, hidden desktop session for remote work, alongside whatever is on the physical screen (e.g. next to a Wayland session). Remote access → Virtual desktop.", Supported: vsup, Note: vnote}
+	if st := loadVdesk(); st != nil {
+		vd.Installed = portOpen(st.Port)
+		vd.Note = fmt.Sprintf("Running for %s on display :%d. %s", st.User, st.Display, vnote)
+	}
+	return []appInfo{vnc, vd, ssh, ipmi, smart, iperf}, nil
 }
 
 type appParams struct {
@@ -88,6 +95,15 @@ func appsInstall(ctx context.Context, a *Agent, raw json.RawMessage) (any, error
 		}
 		out, err = installVNC(cctx, p.Password)
 		res["port"] = 5900
+	case "vdesktop":
+		if !vncPassRe.MatchString(p.Password) {
+			return nil, errors.New("VNC password must be 6-8 letters/digits")
+		}
+		var info map[string]any
+		info, out, err = installVdesktop(cctx, p.Password)
+		for k, v := range info {
+			res[k] = v
+		}
 	case "ssh":
 		out, err = installSSH(cctx)
 		res["port"] = 22
@@ -204,4 +220,20 @@ func installVNCWindows(ctx context.Context, pass string) (string, error) {
 	// Re-apply settings in case TightVNC was already installed, then restart.
 	o2, _ := runPS(ctx, `$k='HKLM:\SOFTWARE\TightVNC\Server'; if (Test-Path $k) { Set-ItemProperty $k LoopbackOnly 1 -Type DWord; Set-ItemProperty $k AllowLoopback 1 -Type DWord; Set-ItemProperty $k UseVncAuthentication 1 -Type DWord }; Restart-Service tvnserver -ErrorAction SilentlyContinue; Set-Service tvnserver -StartupType Automatic -ErrorAction SilentlyContinue; 'TightVNC configured (loopback only). If TightVNC was installed before, its existing password was kept.'`)
 	return out + "\n" + o2, nil
+}
+
+func appsRemove(ctx context.Context, a *Agent, raw json.RawMessage) (any, error) {
+	var p appParams
+	json.Unmarshal(raw, &p)
+	switch p.App {
+	case "vdesktop":
+		out, err := removeVdesktop(ctx)
+		return map[string]any{"ok": err == nil, "output": out}, err
+	case "vnc":
+		if runtime.GOOS == "linux" {
+			run(ctx, "systemctl", "disable", "--now", "poskill-vnc")
+			return map[string]any{"ok": true, "output": "VNC service stopped and disabled."}, nil
+		}
+	}
+	return nil, fmt.Errorf("removing %q is not supported here", p.App)
 }

@@ -290,6 +290,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/devices/{id}/jobs", s.api("", s.handleDeviceJobs))
 	mux.HandleFunc("POST /api/devices/{id}/apps/{app}", s.api("", s.handleAppInstall))
 	mux.HandleFunc("GET /api/devices/{id}/vnc", s.api("", s.handleVNCInfo))
+	mux.HandleFunc("DELETE /api/devices/{id}/apps/{app}", s.api("", s.handleAppRemove))
 	mux.HandleFunc("POST /api/devices/bulk", s.api("", s.handleBulkDevices))
 
 	// ---- device groups ----

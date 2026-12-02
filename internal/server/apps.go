@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var appIDs = map[string]bool{"vnc": true, "ssh": true, "ipmitool": true, "smartmontools": true, "iperf3": true}
+var appIDs = map[string]bool{"vnc": true, "vdesktop": true, "ssh": true, "ipmitool": true, "smartmontools": true, "iperf3": true}
 
 func contains(list []string, v string) bool {
 	for _, x := range list {
@@ -37,7 +37,7 @@ func (s *Server) installApp(deviceID, app string) (map[string]any, error) {
 	}
 	params := map[string]any{"app": app}
 	pass := ""
-	if app == "vnc" {
+	if app == "vnc" || app == "vdesktop" {
 		pass = vncPassword()
 		params["password"] = pass
 	}
@@ -55,6 +55,10 @@ func (s *Server) installApp(deviceID, app string) (map[string]any, error) {
 			port = int(p)
 		}
 		s.db.Exec(`UPDATE devices SET vnc_port=?, vnc_pass_enc=? WHERE id=?`, port, s.encrypt(pass), deviceID)
+	}
+	if ok, _ := res["ok"].(bool); ok && app == "vdesktop" {
+		port, _ := res["port"].(float64)
+		s.db.Exec(`UPDATE devices SET vdesk_port=?, vdesk_pass_enc=? WHERE id=?`, int(port), s.encrypt(pass), deviceID)
 	}
 	s.events.publish(Event{Type: "app.installed", DeviceID: deviceID, Data: res})
 	return res, nil
@@ -110,11 +114,36 @@ func (s *Server) handleVNCInfo(w http.ResponseWriter, r *http.Request, p *Princi
 	if !s.canDevice(p, "tunnel.use", id) {
 		return errForbidden
 	}
-	var port int
-	var enc string
-	s.db.QueryRow(`SELECT vnc_port, vnc_pass_enc FROM devices WHERE id=?`, id).Scan(&port, &enc)
+	var port, vport int
+	var enc, venc string
+	s.db.QueryRow(`SELECT vnc_port, vnc_pass_enc, vdesk_port, vdesk_pass_enc FROM devices WHERE id=?`, id).Scan(&port, &enc, &vport, &venc)
 	pass, _ := s.decrypt(enc)
-	writeJSON(w, map[string]any{"configured": port > 0, "port": port, "password": pass})
+	vpass, _ := s.decrypt(venc)
+	writeJSON(w, map[string]any{"configured": port > 0, "port": port, "password": pass,
+		"vdesktop": map[string]any{"configured": vport > 0, "port": vport, "password": vpass}})
+	return nil
+}
+
+func (s *Server) handleAppRemove(w http.ResponseWriter, r *http.Request, p *Principal) error {
+	id, app := r.PathValue("id"), r.PathValue("app")
+	if !s.canDevice(p, "software.manage", id) {
+		return errForbidden
+	}
+	ctx, cancel := ctxTimeout(120)
+	defer cancel()
+	raw, err := s.hub.Call(ctx, id, "apps.remove", map[string]string{"app": app})
+	s.audit(r, p, "app.remove", id, app)
+	if err != nil {
+		return err
+	}
+	switch app {
+	case "vdesktop":
+		s.db.Exec(`UPDATE devices SET vdesk_port=0, vdesk_pass_enc='' WHERE id=?`, id)
+	case "vnc":
+		s.db.Exec(`UPDATE devices SET vnc_port=0, vnc_pass_enc='' WHERE id=?`, id)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(raw)
 	return nil
 }
 

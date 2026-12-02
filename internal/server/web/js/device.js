@@ -687,7 +687,7 @@ async function remote(el, ctx) {
     screen.classList.remove('hidden'); screen.replaceChildren();
     try {
       rfb = new RFB(screen, wsURL(`/api/devices/${id}/tunnel?host=${encodeURIComponent(vhost.value)}&port=${vport.value}`), { credentials: { password: vpass.value }, wsProtocols: ['binary'] });
-      rfb.scaleViewport = true; rfb.resizeSession = false;
+      rfb.scaleViewport = true; rfb.resizeSession = vmode === 'virtual';
       rfb.addEventListener('disconnect', (e) => toast(e.detail.clean ? 'VNC disconnected' : 'VNC connection failed', e.detail.clean ? 'info' : 'error'));
       rfb.addEventListener('credentialsrequired', () => { const p = window.prompt('VNC password'); if (p !== null) rfb.sendCredentials({ password: p }); });
     } catch (e) { toastErr(e); }
@@ -726,12 +726,49 @@ async function remote(el, ctx) {
           e.target.disabled = false; e.target.textContent = 'Install VNC server';
         },
       }, 'Install VNC server') : null);
+  // Physical screen vs hidden virtual desktop
+  const vd = vncInfo.vdesktop || { configured: false };
+  const isLinux = ctx.d.os === 'linux';
+  let vmode = 'physical';
+  const vdHint = h('div');
+  const applyMode = () => {
+    if (vmode === 'virtual') {
+      vhost.value = '127.0.0.1';
+      if (vd.configured) { vport.value = vd.port; vpass.value = vd.password; }
+      mount(vdHint, vd.configured
+        ? h('p', { class: 'small' }, badge('Virtual desktop', 'accent'), ' A separate, hidden session — the physical screen is not touched. It resizes to your browser window. ',
+          canInstall ? h('a', { onclick: async () => { if (await confirmDlg('Stop and remove the virtual desktop?', { danger: true })) { try { await del(`/api/devices/${id}/apps/vdesktop`); toast('Removed', 'ok'); remote(el, ctx); } catch (e) { toastErr(e); } } } }, 'Remove') : null)
+        : h('div', { class: 'row', style: { margin: '6px 0 10px' } }, h('span', { class: 'small muted' }, 'No virtual desktop yet. It starts a hidden desktop (e.g. KDE Plasma on X11) next to the user\'s real session.'),
+          canInstall ? h('button', {
+            class: 'btn sm primary', onclick: async (e) => {
+              e.target.disabled = true;
+              try {
+                const r = await runTask(`/api/devices/${id}/apps/vdesktop`, {}, (sec) => { e.target.replaceChildren(h('span', { class: 'spin' }), ` Setting up… ${sec}s`); });
+                if (r.error) modal({ title: 'Virtual desktop failed', size: 'wide', body: h('div', h('p', badge(r.error, 'crit')), h('pre', r.output || '')), actions: [{ label: 'Close' }] });
+                else { toast('Virtual desktop ready', 'ok'); remote(el, ctx); return; }
+              } catch (err) { toastErr(err); }
+              e.target.disabled = false; e.target.textContent = 'Set up virtual desktop';
+            },
+          }, 'Set up virtual desktop') : null));
+      vncHint.classList.add('hidden');
+    } else {
+      if (vncInfo.configured) { vport.value = vncInfo.port; vpass.value = vncInfo.password; } else { vport.value = 5900; vpass.value = ''; }
+      mount(vdHint);
+      vncHint.classList.remove('hidden');
+    }
+  };
+  const modeSel = isLinux ? segmented([['physical', 'Physical screen'], ['virtual', 'Virtual desktop']], vmode, (v) => { vmode = v; applyMode(); }) : null;
+  if (isLinux && vd.configured && !vncInfo.configured) { vmode = 'virtual'; }
+
+  applyMode();
+  if (modeSel && vmode === 'virtual') modeSel.querySelectorAll('button')[1].click();
   mount(el,
     h('div', { class: 'card' }, h('h2', 'Reachable services'), h('p', { class: 'muted small' }, 'Check which ports the agent can reach — on the device itself (127.0.0.1) or any host on its LAN (jump-box style).'),
       h('div', { class: 'row' }, host, h('button', { class: 'btn', onclick: scan }, 'Check common ports')), h('div', { style: { marginTop: '10px' } }, scanOut)),
     h('div', { class: 'card' }, h('h2', 'Remote desktop in the browser (VNC)'),
       h('p', { class: 'muted small' }, 'Tunnels VNC through the agent\'s outbound connection — no port forwarding. Needs a VNC server on the target (e.g. TigerVNC, x11vnc, macOS Screen Sharing, TightVNC/UltraVNC on Windows).'),
-      vncHint,
+      modeSel ? h('div', { style: { marginBottom: '8px' } }, modeSel) : null,
+      vncHint, vdHint,
       h('div', { class: 'row' }, vhost, vport, vpass, h('button', { class: 'btn primary', onclick: vnc }, 'Connect'),
         h('button', { class: 'btn', onclick: () => rfb && rfb.sendCtrlAltDel() }, 'Send Ctrl+Alt+Del'),
         h('button', { class: 'btn', onclick: () => screen.requestFullscreen && screen.requestFullscreen() }, '⤢ Fullscreen')),
