@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -44,20 +42,13 @@ func portOpen(port int) bool {
 	return false
 }
 
-func linuxHasDesktop() bool {
-	m, _ := filepath.Glob("/tmp/.X11-unix/X*")
-	return len(m) > 0
-}
-
 func appsCatalog(ctx context.Context, a *Agent, raw json.RawMessage) (any, error) {
 	osn := runtime.GOOS
 	vnc := appInfo{ID: "vnc", Name: "VNC server", Description: "Remote desktop in the browser (Remote access tab). Listens on localhost only — reachable solely through the agent tunnel.", Supported: true, Installed: portOpen(5900)}
 	switch osn {
 	case "linux":
-		vnc.Note = "x11vnc sharing the physical X11 desktop (:0). Wayland sessions and headless servers have no desktop to share."
-		if !linuxHasDesktop() {
-			vnc.Supported, vnc.Note = false, "No X11 desktop found on this machine (headless or Wayland) — use the terminal instead."
-		}
+		plan := planLinuxVNC(ctx)
+		vnc.Supported, vnc.Note = plan.err == "", plan.describe()
 	case "windows":
 		vnc.Note = "TightVNC server as a Windows service (via winget or Chocolatey)."
 	case "darwin":
@@ -187,54 +178,6 @@ func installVNC(ctx context.Context, pass string) (string, error) {
 			"-setvncpw", "-vncpw", pass, "-restart", "-agent", "-privs", "-all")
 	}
 	return "", errUnsupported
-}
-
-const vncUnit = `[Unit]
-Description=PoskillRMM VNC (x11vnc, localhost only)
-After=display-manager.service graphical.target
-
-[Service]
-ExecStart=/usr/bin/x11vnc -display :0 -auth guess -forever -shared -localhost -rfbport 5900 -rfbauth /etc/poskillrmm/vnc.pass -noxdamage -o /var/log/poskill-vnc.log
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=graphical.target
-`
-
-func installVNCLinux(ctx context.Context, pass string) (string, error) {
-	if !linuxHasDesktop() {
-		return "", errors.New("no X11 desktop on this machine (headless server or Wayland session) — nothing to share over VNC")
-	}
-	var b strings.Builder
-	if !have("x11vnc") {
-		o, err := installPkgs(ctx, "x11vnc")
-		b.WriteString(o)
-		if err != nil {
-			return b.String(), fmt.Errorf("installing x11vnc failed (on RHEL/Rocky/Alma enable EPEL first): %w", err)
-		}
-	}
-	os.MkdirAll(ConfigDir(), 0o700)
-	if o, err := run(ctx, "x11vnc", "-storepasswd", pass, filepath.Join(ConfigDir(), "vnc.pass")); err != nil {
-		return b.String() + o, err
-	}
-	if !have("systemctl") {
-		return b.String(), errors.New("x11vnc installed, but no systemd to run it as a service")
-	}
-	if err := os.WriteFile("/etc/systemd/system/poskill-vnc.service", []byte(vncUnit), 0o644); err != nil {
-		return b.String(), err
-	}
-	run(ctx, "systemctl", "daemon-reload")
-	run(ctx, "systemctl", "restart", "poskill-vnc")
-	o, err := run(ctx, "systemctl", "enable", "--now", "poskill-vnc")
-	b.WriteString(o)
-	time.Sleep(3 * time.Second)
-	if !portOpen(5900) {
-		st, _ := run(ctx, "systemctl", "status", "poskill-vnc", "--no-pager")
-		return b.String() + st, errors.New("x11vnc did not start — see /var/log/poskill-vnc.log (Wayland login screens are not supported)")
-	}
-	b.WriteString("\nVNC server running on 127.0.0.1:5900")
-	return b.String(), err
 }
 
 func installVNCWindows(ctx context.Context, pass string) (string, error) {

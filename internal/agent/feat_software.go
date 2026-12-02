@@ -50,16 +50,6 @@ type manager struct {
 
 var pkgNameRe = regexp.MustCompile(`^[A-Za-z0-9._+:@/\-]+$`)
 
-func lines(s string) []string {
-	var out []string
-	for _, l := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {
-		if strings.TrimSpace(l) != "" {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
 func cmdArgs(prefix []string, names []string) []string {
 	return append(append([]string{}, prefix...), names...)
 }
