@@ -111,7 +111,7 @@ func Run(cfg *Config) error {
 	go s.alerts.offlineLoop()
 	go s.bmcPollLoop()
 
-	handler := s.securityHeaders(s.routes())
+	handler := s.webHostDispatch(s.securityHeaders(s.routes()))
 	srv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           handler,
@@ -138,6 +138,18 @@ func Run(cfg *Config) error {
 	if tlsCfg == nil {
 		log.Printf("WARNING: TLS mode 'proxy' — serving plain HTTP; terminate HTTPS on your reverse proxy")
 		return srv.ListenAndServe()
+	}
+	if cfg.WebListen != "" {
+		go func() {
+			ws := &http.Server{Addr: cfg.WebListen, Handler: http.HandlerFunc(s.handleWebProxy), TLSConfig: tlsCfg, ReadHeaderTimeout: 20 * time.Second, ErrorLog: log.New(&filteredLog{}, "", 0)}
+			wl, err := net.Listen("tcp", cfg.WebListen)
+			if err != nil {
+				log.Printf("web proxy listener: %v", err)
+				return
+			}
+			log.Printf("web-page proxy listening on %s (%v)", cfg.WebListen, cfg.WebURLs)
+			ws.Serve(tls.NewListener(wl, tlsCfg))
+		}()
 	}
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
@@ -290,6 +302,13 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/devices/{id}/jobs", s.api("", s.handleDeviceJobs))
 	mux.HandleFunc("POST /api/devices/{id}/apps/{app}", s.api("", s.handleAppInstall))
 	mux.HandleFunc("GET /api/devices/{id}/vnc", s.api("", s.handleVNCInfo))
+	mux.HandleFunc("GET /api/web-services", s.api("", s.handleListWeb))
+	mux.HandleFunc("GET /api/devices/{id}/web-services", s.api("", s.handleListWeb))
+	mux.HandleFunc("POST /api/devices/{id}/web-services", s.api("", s.handleSaveWeb))
+	mux.HandleFunc("PUT /api/web-services/{wid}", s.api("", s.handleSaveWeb))
+	mux.HandleFunc("DELETE /api/web-services/{wid}", s.api("", s.handleDeleteWeb))
+	mux.HandleFunc("POST /api/web-services/{wid}/open", s.api("", s.handleOpenWeb))
+	mux.HandleFunc("GET /api/connector", s.api("", s.handleConnectorDownload))
 	mux.HandleFunc("DELETE /api/devices/{id}/apps/{app}", s.api("", s.handleAppRemove))
 	mux.HandleFunc("POST /api/devices/bulk", s.api("", s.handleBulkDevices))
 

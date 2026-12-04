@@ -4,6 +4,7 @@ import {
   agentOutdated, clipPref, clipWrite, clipRead, pasteDialog, lineChart, tabs, segmented, wsURL, copyBtn, download, loadDevices, loadGroups, osName,
 } from './core.js';
 import { addBMCDialog } from './devices.js';
+import { deviceWebTab } from './webpages.js';
 
 export async function devicePage(c, id, tab, params) {
   const info = await get('/api/devices/' + id);
@@ -27,6 +28,7 @@ export async function devicePage(c, id, tab, params) {
     ['virt', 'VMs & Containers', has('virt') && P('virt.view') && (inv.guests?.length || d.kind === 'host')],
     ['ipmi', 'IPMI', !!ipmiTarget && P('ipmi.view')],
     ['remote', 'Remote access', has('tunnel') && P('tunnel.use')],
+    ['web', 'Web pages', has('tunnel') && P('tunnel.use')],
     ['alerts', 'Alerts', P('alerts.view')],
     ['settings', 'Settings', P('devices.edit') || P('ipmi.manage') || P('agent.manage')],
   ].filter((t) => t[2]);
@@ -68,7 +70,7 @@ export async function devicePage(c, id, tab, params) {
   const ctx = { id, d, info, perms, P, has, inv, parent, ipmiTarget, online };
   function show(k) {
     mount(body, spinner());
-    const fn = { overview, monitoring, terminal, files, software, backstage, scripts, virt, ipmi, remote, alerts, settings }[k];
+    const fn = { overview, monitoring, terminal, files, software, backstage, scripts, virt, ipmi, remote, web: deviceWebTab, alerts, settings }[k];
     Promise.resolve(fn(body, ctx, params)).catch((e) => mount(body, errorBox(e)));
   }
   show(tab);

@@ -18,6 +18,8 @@ type Config struct {
 	TLSKey       string // RMM_TLS_KEY
 	ACMEEmail    string // RMM_ACME_EMAIL
 	ExtraSANs    []string
+	WebListen    string   // RMM_WEB_LISTEN: extra HTTPS listener for the web-page proxy origin (e.g. :8444)
+	WebURLs      []string // RMM_WEB_URLS: addresses of the web-page proxy origin (separate from the RMM UI)
 	LocalURLs    []string // RMM_LOCAL_URLS: extra addresses (e.g. https://192.168.1.10:30725) agents fall back to
 	AdminUser    string   // RMM_ADMIN_USER
 	AdminPass    string   // RMM_ADMIN_PASSWORD
@@ -58,6 +60,12 @@ func LoadConfig() *Config {
 			c.Listen = ":8080"
 		}
 		c.HTTPRedirect = ""
+	}
+	c.WebListen = env("RMM_WEB_LISTEN", "")
+	for _, u := range strings.Split(env("RMM_WEB_URLS", ""), ",") {
+		if u = strings.TrimRight(strings.TrimSpace(u), "/"); u != "" {
+			c.WebURLs = append(c.WebURLs, u)
+		}
 	}
 	for _, u := range strings.Split(env("RMM_LOCAL_URLS", ""), ",") {
 		if u = strings.TrimRight(strings.TrimSpace(u), "/"); u != "" {

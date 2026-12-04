@@ -8,6 +8,7 @@ import { automationPage } from './automation.js';
 import { alertsPage } from './alerts.js';
 import { deployPage } from './deploy.js';
 import { adminPage } from './admin.js';
+import { webPagesPage } from './webpages.js';
 
 const root = document.getElementById('root');
 
@@ -74,6 +75,7 @@ function nav() {
     ['', '⌂', 'Dashboard', true],
     ['devices', '▤', 'Devices', can('devices.view')],
     ['groups', '◫', 'Groups & Policies', can('devices.view')],
+    ['web', '🌐', 'Web pages', can('tunnel.use')],
     ['alerts', '⚠', 'Alerts', can('alerts.view')],
     ['automation', '⚙', 'Automation', can('scripts.view') || can('jobs.view') || can('automation.view')],
     ['deploy', '⇩', 'Deploy Agents', canGlobal('agent.deploy')],
@@ -155,6 +157,7 @@ async function route() {
           else await devicesPage(ctx('Devices'), params);
           break;
         case 'groups': await groupsPage(ctx('Groups & Policies')); break;
+        case 'web': await webPagesPage(ctx('Web pages')); break;
         case 'alerts': await alertsPage(ctx('Alerts'), parts[1] || 'active'); break;
         case 'automation': await automationPage(ctx('Automation'), parts[1] || 'scripts', parts[2]); break;
         case 'deploy': await deployPage(ctx('Deploy Agents')); break;

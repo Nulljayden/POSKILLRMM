@@ -208,6 +208,30 @@ To fix it for good, have the server sign Windows agents with an Authenticode cer
 Self-signed certificates do **not** satisfy Smart App Control. The alternative is turning Smart App Control off on the machine
 (Windows Security → App & browser control); on many Windows builds it cannot be turned back on without a reset.
 
+### Web pages (services on devices, containers and VMs)
+
+Save web UIs that run on a device — Portainer, Proxmox, Home Assistant, a container's admin page — under the device's
+**Web pages** tab (host is as seen from the device, usually `127.0.0.1`). Two ways to open them, both through the agent's
+outbound connection (nothing exposed on the device's network):
+
+- **On your computer at `127.0.0.1`** — download the connector (Web pages page), create an API token, and run it
+  (Windows: double-click and paste the token once; macOS/Linux: `poskill-agent connect --server … --api-token … --save`).
+  Every web page you can access is then available at `http(s)://127.0.0.1:<port>` from anywhere. The local port defaults
+  to the service's own port, so apps that redirect to their own address keep working. Plain TCP — logins, WebSockets and HTTPS all work.
+- **In the browser (one click)** — PoskillRMM reverse-proxies the page through the agent on a **separate origin**, so a
+  proxied app can never touch your RMM session. Configure it with:
+
+  | Variable | Example | |
+  |---|---|---|
+  | `RMM_WEB_URLS` | `https://rmmweb.example.com,https://10.0.0.5:30726` | addresses of the proxy origin |
+  | `RMM_WEB_LISTEN` | `:8444` | extra HTTPS port for LAN access (map it, e.g. `30726:8444`) |
+
+  A hostname in `RMM_WEB_URLS` can also point at the main port (e.g. a second Cloudflare Tunnel public hostname
+  → same service, No TLS Verify); the server routes by hostname. One proxied page is active per browser at a time —
+  clicking **Open** on another switches it. For the cleanest isolation use a separate hostname rather than only a separate port.
+
+Access needs the `tunnel.use` permission on the device; adding/editing needs `devices.edit`.
+
 ## Permissions
 
 44 permissions in 12 areas (devices, monitoring, console, files, software, backstage, automation, alerts, IPMI, virtualization, agents, administration). Examples:

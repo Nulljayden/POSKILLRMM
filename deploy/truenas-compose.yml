@@ -16,6 +16,7 @@ services:
     ports:
       - "30725:443"   # HTTPS: LAN access + Cloudflare Tunnel origin
       - "30724:80"    # HTTP -> HTTPS redirect on the LAN
+      - "30726:8444"  # Web pages: in-browser proxy origin on the LAN
     environment:
       # Public name served by Cloudflare Tunnel (Cloudflare provides the public certificate).
       RMM_PUBLIC_URL: "https://rmm.poskill.net"
@@ -25,6 +26,10 @@ services:
       RMM_TLS_MODE: "selfsigned"
       # Real client IPs from Cloudflare (CF-Connecting-IP) for audit log / rate limits.
       RMM_TRUST_PROXY: "true"
+      # Web pages opened in the browser run on their own origin (never the RMM's):
+      # Cloudflare Tunnel: add public hostname rmmweb.poskill.net -> https://10.0.10.69:30725 (No TLS Verify)
+      RMM_WEB_LISTEN: ":8444"
+      RMM_WEB_URLS: "https://rmmweb.poskill.net,https://10.0.10.69:30726"
       RMM_ADMIN_USER: "admin"
       TZ: "UTC"
     volumes:

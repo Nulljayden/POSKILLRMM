@@ -26,6 +26,7 @@ Usage:
   poskill-agent run                      run in the foreground (used by the service)
   poskill-agent status                   show configuration
   poskill-agent features                 list compiled-in features
+  poskill-agent connect [--server URL --api-token TOKEN] [--save]   open saved web pages at 127.0.0.1:<port> on THIS computer
   poskill-agent tunnel --server URL --api-token TOKEN --device ID --target HOST:PORT [--listen 127.0.0.1:PORT] [--pin SHA256]
   poskill-agent version
 `, agent.Version, runtime.GOOS, runtime.GOARCH)
@@ -35,6 +36,36 @@ func main() {
 	if len(os.Args) < 2 {
 		// started by the Windows SCM without args, or by a user double-click
 		if agent.RunAsService(runAgent) {
+			return
+		}
+		// Connector download (server embedded, no enrollment token): double-click
+		// starts the web-page connector, asking for an API token the first time.
+		if agent.EmbeddedServer != "" && agent.EmbeddedToken == "" {
+			cc := agent.LoadConnectorConfig()
+			if cc.Server == "" {
+				cc.Server = agent.EmbeddedServer
+			}
+			if cc.Pin == "" {
+				cc.Pin = agent.EmbeddedPin
+			}
+			if cc.APIToken == "" {
+				fmt.Printf("PoskillRMM web-page connector for %s\nCreate an API token in PoskillRMM (Profile -> API tokens) and paste it here: ", cc.Server)
+				var t string
+				fmt.Scanln(&t)
+				cc.APIToken = strings.TrimSpace(t)
+				if cc.APIToken == "" {
+					fatal("no token given")
+				}
+				cc.Save()
+			}
+			if err := agent.RunConnector(cc); err != nil {
+				if strings.Contains(err.Error(), "401") {
+					cc.APIToken = "" // bad / revoked token: ask again next time
+					cc.Save()
+				}
+				fmt.Println("error:", err, "\nPress Enter to exit.")
+				fmt.Scanln()
+			}
 			return
 		}
 		usage()
@@ -121,6 +152,26 @@ func main() {
 			fatal("--device and --api-token are required")
 		}
 		log.Fatal(agent.TunnelClient(*server, *tok, *pin, *dev, *target, *listen))
+	case "connect":
+		cc := agent.LoadConnectorConfig()
+		fs := flag.NewFlagSet("connect", flag.ExitOnError)
+		server := fs.String("server", firstNonEmpty(cc.Server, agent.EmbeddedServer), "PoskillRMM server URL")
+		tok := fs.String("api-token", firstNonEmpty(os.Getenv("POSKILL_API_TOKEN"), cc.APIToken), "personal API token (Profile -> API tokens)")
+		pin := fs.String("pin", firstNonEmpty(cc.Pin, agent.EmbeddedPin), "server certificate fingerprint (self-signed servers)")
+		bind := fs.String("bind", firstNonEmpty(cc.Bind, "127.0.0.1"), "local address to listen on")
+		save := fs.Bool("save", false, "remember these settings so next time 'poskill-agent connect' is enough")
+		fs.Parse(args)
+		if *server == "" || *tok == "" {
+			fatal("--server and --api-token are required (create a token under Profile -> API tokens)")
+		}
+		cc = &agent.ConnectorConfig{Server: strings.TrimRight(*server, "/"), APIToken: *tok, Pin: *pin, Bind: *bind}
+		if *save {
+			if err := cc.Save(); err != nil {
+				fatal("save: %v", err)
+			}
+			fmt.Println("Saved to", agent.ConnectorConfigPath())
+		}
+		log.Fatal(agent.RunConnector(cc))
 	case "version", "--version", "-v":
 		fmt.Printf("%s %s/%s\n", agent.Version, runtime.GOOS, runtime.GOARCH)
 	default:
@@ -169,4 +220,13 @@ func splitList(s string) []string {
 func fatal(f string, a ...any) {
 	fmt.Fprintf(os.Stderr, "error: "+f+"\n", a...)
 	os.Exit(1)
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, x := range v {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
 }
