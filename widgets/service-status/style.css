@@ -1,0 +1,8 @@
+.svc-summary { color: var(--muted); font-size: .8rem; margin-bottom: .4rem; }
+.svc-list { display: flex; flex-direction: column; gap: .15rem; }
+.svc { display: flex; align-items: center; gap: .55rem; padding: .35rem .4rem; border-radius: 8px; color: inherit; text-decoration: none; }
+.svc:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.svc-icon { width: 20px; height: 20px; display: grid; place-items: center; font-size: 16px; }
+.svc-icon img { width: 100%; height: 100%; object-fit: contain; }
+.svc-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.svc-ms { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }

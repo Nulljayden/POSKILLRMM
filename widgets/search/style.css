@@ -1,0 +1,4 @@
+.search-form { height: 100%; display: flex; align-items: center; gap: .6rem; background: color-mix(in srgb, var(--text) 7%, transparent); border-radius: 999px; padding: 0 1.1rem; min-height: 44px; max-height: 64px; margin: auto 0; border: 1px solid var(--border); }
+.search-form:focus-within { border-color: var(--accent); }
+.search-input { flex: 1; border: 0; background: transparent; color: inherit; font-size: 1.05rem; outline: none; padding: .7rem 0; min-width: 0; }
+.search-ico { opacity: .7; }

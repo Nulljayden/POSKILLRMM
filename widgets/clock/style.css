@@ -1,0 +1,3 @@
+.clock { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+.clock-time { font-size: clamp(1.4rem, min(18cqw, 45cqh), 6rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.clock-date { color: var(--muted); font-size: clamp(.8rem, min(6cqw, 14cqh), 1.4rem); margin-top: .25em; }

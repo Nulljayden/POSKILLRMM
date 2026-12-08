@@ -1,0 +1,7 @@
+.notes { line-height: 1.5; overflow-wrap: anywhere; }
+.notes p, .notes ul { margin: 0 0 .6em; }
+.notes ul { padding-left: 1.2em; }
+.notes h3, .notes h4, .notes h5 { margin: .2em 0 .4em; }
+.notes a { color: var(--accent); }
+.notes code { background: color-mix(in srgb, var(--text) 10%, transparent); padding: .05em .35em; border-radius: 4px; font-size: .9em; }
+.notes-sm { font-size: .85rem; } .notes-lg { font-size: 1.2rem; } .notes-xl { font-size: 1.8rem; }

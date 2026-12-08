@@ -1,0 +1,8 @@
+.wx-now { display: flex; align-items: center; gap: .9rem; }
+.wx-ico { font-size: clamp(2rem, 18cqw, 3.6rem); line-height: 1; }
+.wx-temp { font-size: clamp(1.5rem, 14cqw, 2.6rem); font-weight: 650; line-height: 1; }
+.wx-desc { margin-top: .2rem; }
+.wx-meta { color: var(--muted); font-size: .78rem; margin-top: .15rem; }
+.wx-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: .4rem; margin-top: .9rem; text-align: center; font-size: .85rem; }
+.wx-dname { color: var(--muted); font-size: .75rem; }
+.wx-range { font-variant-numeric: tabular-nums; font-size: .78rem; }

@@ -1,0 +1,10 @@
+.apistats { display: grid; gap: .75rem; }
+.apistats-tiles { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+.apistats-tiles .apistat { display: flex; flex-direction: column-reverse; }
+.apistats-tiles .apistat-value { font-size: clamp(1.1rem, 9cqw, 2.2rem); font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.apistat-label { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+.apistats-list .apistat { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border); padding-bottom: .35rem; }
+.apistats-list .apistat-value { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.apistat.warn .apistat-value { color: var(--danger); }
+.apistats-spark { margin-top: .75rem; height: 48px; color: var(--accent); }
+.apistats-ms { position: absolute; right: .8rem; bottom: .4rem; font-size: .7rem; color: var(--muted); }

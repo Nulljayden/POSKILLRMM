@@ -1,0 +1,19 @@
+{
+  "name": "portico",
+  "version": "0.1.0",
+  "description": "Self-hosted home page / dashboard with widgets, API stats, SSO app launcher, multi-user sharing and permissions.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --watch --disable-warning=ExperimentalWarning server/index.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "undici": "^6.21.0"
+  }
+}

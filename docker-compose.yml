@@ -1,0 +1,27 @@
+services:
+  portico:
+    build: .
+    container_name: portico
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/data            # database + your plugins live here – back this up
+    environment:
+      TZ: America/Chicago
+      # --- Behind a reverse proxy with HTTPS (Traefik, NPM, Caddy...) ---
+      # TRUST_PROXY: "true"
+      # COOKIE_SECURE: "true"
+
+      # --- Optional: "Sign in with SSO" button (Authentik / Authelia / Keycloak / Pocket ID ...) ---
+      # OIDC_ISSUER: https://auth.example.com/application/o/portico
+      # OIDC_CLIENT_ID: portico
+      # OIDC_CLIENT_SECRET: change-me
+      # OIDC_REDIRECT_URI: https://home.example.com/auth/oidc/callback
+      # OIDC_LABEL: Sign in with Authentik
+      # OIDC_ADMIN_GROUP: portico-admins
+      # OIDC_SYNC_GROUPS: "true"
+
+      # --- Optional: trust a forward-auth header instead (Authelia/Authentik proxy outpost) ---
+      # AUTH_PROXY_HEADER: Remote-User
+      # AUTH_PROXY_TRUSTED: 172.18.0.5   # IP of your reverse proxy – strongly recommended
