@@ -2,15 +2,11 @@ package server
 
 import (
 	"bytes"
-	"crypto/tls"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
-	"net/smtp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +41,9 @@ type alertRule struct {
 	Enabled   bool    `json:"enabled"`
 	Notify    bool    `json:"notify"`
 	ScriptID  int64   `json:"script_id"`
+	// email recipients specific to this rule (in addition to the global list and user subscriptions)
+	Emails      string  `json:"emails"`       // comma separated addresses
+	EmailGroups []int64 `json:"email_groups"` // user groups whose members are emailed
 }
 
 type alertEngine struct {
@@ -72,13 +71,15 @@ func (e *alertEngine) getRules() []alertRule {
 		return e.rules
 	}
 	e.rules = nil
-	rows, err := e.s.db.Query(`SELECT id,name,metric,op,threshold,duration,severity,target,enabled,notify,COALESCE(script_id,0) FROM alert_rules WHERE enabled=1`)
+	rows, err := e.s.db.Query(`SELECT id,name,metric,op,threshold,duration,severity,target,enabled,notify,COALESCE(script_id,0),emails,email_groups FROM alert_rules WHERE enabled=1`)
 	if err == nil {
 		for rows.Next() {
 			var r alertRule
 			var tj string
 			var en, no int
-			rows.Scan(&r.ID, &r.Name, &r.Metric, &r.Op, &r.Threshold, &r.Duration, &r.Severity, &tj, &en, &no, &r.ScriptID)
+			var eg string
+			rows.Scan(&r.ID, &r.Name, &r.Metric, &r.Op, &r.Threshold, &r.Duration, &r.Severity, &tj, &en, &no, &r.ScriptID, &r.Emails, &eg)
+			json.Unmarshal([]byte(eg), &r.EmailGroups)
 			json.Unmarshal([]byte(tj), &r.Target)
 			r.Enabled, r.Notify = en == 1, no == 1
 			e.rules = append(e.rules, r)
@@ -175,6 +176,7 @@ func (e *alertEngine) fire(r alertRule, deviceID string, value float64) {
 	e.s.events.publish(Event{Type: "alert.open", DeviceID: deviceID, Data: map[string]any{"id": id, "message": msg, "severity": r.Severity}})
 	if r.Notify {
 		go e.s.notify(fmt.Sprintf("[%s] %s — %s", strings.ToUpper(r.Severity), e.deviceName(deviceID), msg), deviceID, r.Severity, false)
+		go e.s.emailAlert(alertMail{Rule: r, DeviceID: deviceID, AlertID: id, Message: msg, Value: value})
 	}
 	if r.ScriptID > 0 && r.Metric != "offline" {
 		go e.s.createJob(nil, jobReq{ScriptID: r.ScriptID, Target: target{Devices: []string{deviceID}}}, "alert:"+r.Name)
@@ -186,6 +188,7 @@ func (e *alertEngine) resolve(r alertRule, id int64, deviceID string, value floa
 	e.s.events.publish(Event{Type: "alert.resolved", DeviceID: deviceID, Data: map[string]any{"id": id}})
 	if r.Notify {
 		go e.s.notify(fmt.Sprintf("[RESOLVED] %s — %s", e.deviceName(deviceID), r.Name), deviceID, "info", true)
+		go e.s.emailAlert(alertMail{Rule: r, DeviceID: deviceID, AlertID: id, Value: value, Resolved: true})
 	}
 }
 
@@ -270,17 +273,8 @@ type notifySettings struct {
 		URL    string `json:"url"`
 		Format string `json:"format"` // generic | slack | discord | teams | ntfy
 	} `json:"webhooks"`
-	Email struct {
-		Enabled  bool   `json:"enabled"`
-		Host     string `json:"host"`
-		Port     int    `json:"port"`
-		Username string `json:"username"`
-		Password string `json:"password"` // encrypted
-		From     string `json:"from"`
-		To       string `json:"to"`
-		Security string `json:"security"` // starttls | tls | none
-	} `json:"email"`
-	MinSeverity string `json:"min_severity"` // info | warning | critical
+	Email       emailSettings `json:"email"`
+	MinSeverity string        `json:"min_severity"` // info | warning | critical
 }
 
 var sevRank = map[string]int{"info": 0, "warning": 1, "critical": 2}
@@ -328,70 +322,7 @@ func (s *Server) notify(text, deviceID, severity string, resolved bool) error {
 			lastErr = fmt.Errorf("webhook %s: %s", wh.Name, resp.Status)
 		}
 	}
-	if n.Email.Enabled && n.Email.Host != "" && n.Email.To != "" {
-		pass, _ := s.decrypt(n.Email.Password)
-		if err := sendMail(n.Email.Host, n.Email.Port, n.Email.Security, n.Email.Username, pass, n.Email.From, strings.Split(n.Email.To, ","), text, text+"\n\n"+link); err != nil {
-			lastErr = err
-			log.Printf("email notification: %v", err)
-		}
-	}
 	return lastErr
-}
-
-func sendMail(host string, port int, security, user, pass, from string, to []string, subject, body string) error {
-	if port == 0 {
-		port = 587
-	}
-	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	for i := range to {
-		to[i] = strings.TrimSpace(to[i])
-	}
-	msg := "From: " + from + "\r\nTo: " + strings.Join(to, ", ") + "\r\nSubject: " + subject + "\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + body
-	var c *smtp.Client
-	var err error
-	if security == "tls" {
-		conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: host})
-		if err != nil {
-			return err
-		}
-		c, err = smtp.NewClient(conn, host)
-		if err != nil {
-			return err
-		}
-	} else {
-		c, err = smtp.Dial(addr)
-		if err != nil {
-			return err
-		}
-		if security != "none" {
-			if err := c.StartTLS(&tls.Config{ServerName: host}); err != nil {
-				return err
-			}
-		}
-	}
-	defer c.Close()
-	if user != "" {
-		if err := c.Auth(smtp.PlainAuth("", user, pass, host)); err != nil {
-			return err
-		}
-	}
-	if err := c.Mail(from); err != nil {
-		return err
-	}
-	for _, t := range to {
-		if err := c.Rcpt(t); err != nil {
-			return err
-		}
-	}
-	w, err := c.Data()
-	if err != nil {
-		return err
-	}
-	w.Write([]byte(msg))
-	if err := w.Close(); err != nil {
-		return err
-	}
-	return c.Quit()
 }
 
 // ---------- alert API ----------
@@ -462,7 +393,7 @@ func (s *Server) handleAlertAction(w http.ResponseWriter, r *http.Request, p *Pr
 }
 
 func (s *Server) handleListRules(w http.ResponseWriter, r *http.Request, p *Principal) error {
-	rows, err := s.db.Query(`SELECT id,name,metric,op,threshold,duration,severity,target,enabled,notify,COALESCE(script_id,0) FROM alert_rules ORDER BY name`)
+	rows, err := s.db.Query(`SELECT id,name,metric,op,threshold,duration,severity,target,enabled,notify,COALESCE(script_id,0),emails,email_groups FROM alert_rules ORDER BY name`)
 	if err != nil {
 		return err
 	}
@@ -472,7 +403,12 @@ func (s *Server) handleListRules(w http.ResponseWriter, r *http.Request, p *Prin
 		var a alertRule
 		var tj string
 		var en, no int
-		rows.Scan(&a.ID, &a.Name, &a.Metric, &a.Op, &a.Threshold, &a.Duration, &a.Severity, &tj, &en, &no, &a.ScriptID)
+		var eg string
+		rows.Scan(&a.ID, &a.Name, &a.Metric, &a.Op, &a.Threshold, &a.Duration, &a.Severity, &tj, &en, &no, &a.ScriptID, &a.Emails, &eg)
+		json.Unmarshal([]byte(eg), &a.EmailGroups)
+		if a.EmailGroups == nil {
+			a.EmailGroups = []int64{}
+		}
 		json.Unmarshal([]byte(tj), &a.Target)
 		a.Enabled, a.Notify = en == 1, no == 1
 		out = append(out, a)
@@ -510,11 +446,11 @@ func (s *Server) handleSaveRule(w http.ResponseWriter, r *http.Request, p *Princ
 	}
 	var err error
 	if id := r.PathValue("id"); id != "" {
-		_, err = s.db.Exec(`UPDATE alert_rules SET name=?,metric=?,op=?,threshold=?,duration=?,severity=?,target=?,enabled=?,notify=?,script_id=? WHERE id=?`,
-			a.Name, a.Metric, a.Op, a.Threshold, a.Duration, a.Severity, jsonStr(a.Target), b2i(a.Enabled), b2i(a.Notify), sid, id)
+		_, err = s.db.Exec(`UPDATE alert_rules SET name=?,metric=?,op=?,threshold=?,duration=?,severity=?,target=?,enabled=?,notify=?,script_id=?,emails=?,email_groups=? WHERE id=?`,
+			a.Name, a.Metric, a.Op, a.Threshold, a.Duration, a.Severity, jsonStr(a.Target), b2i(a.Enabled), b2i(a.Notify), sid, a.Emails, jsonStr(a.EmailGroups), id)
 	} else {
-		_, err = s.db.Exec(`INSERT INTO alert_rules(name,metric,op,threshold,duration,severity,target,enabled,notify,script_id) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			a.Name, a.Metric, a.Op, a.Threshold, a.Duration, a.Severity, jsonStr(a.Target), b2i(a.Enabled), b2i(a.Notify), sid)
+		_, err = s.db.Exec(`INSERT INTO alert_rules(name,metric,op,threshold,duration,severity,target,enabled,notify,script_id,emails,email_groups) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+			a.Name, a.Metric, a.Op, a.Threshold, a.Duration, a.Severity, jsonStr(a.Target), b2i(a.Enabled), b2i(a.Notify), sid, a.Emails, jsonStr(a.EmailGroups))
 	}
 	if err != nil {
 		return err

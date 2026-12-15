@@ -284,8 +284,10 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, p *Principal) 
 		ID                       int64
 		Username, Display, Email string
 		Totp, Src                string
+		AlertEmail               int
+		AlertSev                 string
 	}
-	s.db.QueryRow(`SELECT id,username,display_name,email,totp_secret,auth_source FROM users WHERE id=?`, p.UserID).Scan(&u.ID, &u.Username, &u.Display, &u.Email, &u.Totp, &u.Src)
+	s.db.QueryRow(`SELECT id,username,display_name,email,totp_secret,auth_source,alert_email,alert_min_severity FROM users WHERE id=?`, p.UserID).Scan(&u.ID, &u.Username, &u.Display, &u.Email, &u.Totp, &u.Src, &u.AlertEmail, &u.AlertSev)
 	csrf := ""
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		s.db.QueryRow(`SELECT csrf FROM sessions WHERE token_hash=?`, sha256Hex(c.Value)).Scan(&csrf)
@@ -296,6 +298,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, p *Principal) 
 		"id": u.ID, "username": u.Username, "display_name": u.Display, "email": u.Email,
 		"superadmin": p.Super, "totp_enabled": u.Totp != "", "auth_source": u.Src,
 		"permissions": p.PermList(), "csrf": csrf, "must_setup_2fa": s.mustSetup2FA(p.UserID),
+		"alert_email": u.AlertEmail == 1, "alert_min_severity": u.AlertSev,
 		"site_name": g["site_name"], "version": Version, "build": BuildID,
 	})
 	return nil

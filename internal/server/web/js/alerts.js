@@ -37,12 +37,14 @@ async function list(el, status) {
 }
 
 async function rules(el) {
-  const [rs, scripts] = await Promise.all([get('/api/alert-rules'), can('scripts.view') ? get('/api/scripts') : []]);
+  const [rs, scripts, ugroups] = await Promise.all([get('/api/alert-rules'), can('scripts.view') ? get('/api/scripts') : [], canGlobal('users.view') ? get('/api/user-groups').catch(() => []) : []]);
   const M = canGlobal('alerts.manage');
   const metrics = state.meta.metrics;
   const reload = () => rules(el);
   const edit = (r) => {
-    r = r || { name: '', metric: 'cpu', op: '>', threshold: 90, duration: 300, severity: 'warning', target: { all: true }, enabled: true, notify: true, script_id: 0 };
+    r = r || { name: '', metric: 'cpu', op: '>', threshold: 90, duration: 300, severity: 'warning', target: { all: true }, enabled: true, notify: true, script_id: 0, emails: '', email_groups: [] };
+    const emails = h('input', { value: r.emails || '', placeholder: 'extra addresses, comma separated' });
+    const egs = ugroups.map((g) => ({ g, cb: checkbox(g.name, (r.email_groups || []).includes(g.id)) }));
     const name = h('input', { value: r.name, placeholder: 'e.g. High CPU' });
     const metric = select(metrics.map((m) => [m.key, `${m.label}${m.unit ? ' (' + m.unit + ')' : ''}`]), r.metric);
     const op = select(['>', '>=', '<', '<=', '='], r.op);
@@ -50,7 +52,7 @@ async function rules(el) {
     const dur = h('input', { type: 'number', value: r.duration });
     const sev = select([['info', 'Info'], ['warning', 'Warning'], ['critical', 'Critical']], r.severity);
     const en = checkbox('Enabled', r.enabled);
-    const no = checkbox('Send notifications (webhooks / email)', r.notify);
+    const no = checkbox('Send notifications (email and webhooks)', r.notify);
     const sc = select([[0, '— none —'], ...scripts.map((s) => [s.id, s.name])], r.script_id);
     const tp = targetPicker(r.target);
     const condRow = h('div', { class: 'row' }, op, thr);
@@ -59,10 +61,14 @@ async function rules(el) {
     modal({
       title: r.id ? 'Edit alert rule' : 'New alert rule', size: 'wide',
       body: h('div', { class: 'grid g2' }, h('div', field('Name', name), field('Metric', metric), field('Condition', condRow), field('For at least (seconds)', dur, 'Condition must hold this long before alerting (offline: how long offline)'),
-        field('Severity', sev), field('Auto-remediation script', sc, 'Runs on the device when the alert fires'), en.el, no.el), h('div', h('h3', 'Applies to'), tp.el)),
+        field('Severity', sev), field('Auto-remediation script', sc, 'Runs on the device when the alert fires'), en.el, no.el,
+        h('h3', { style: { marginTop: '12px' } }, 'Email'),
+        field('Also email', emails, 'On top of the global list and users who subscribed in their profile.'),
+        egs.length ? field('Email members of these user groups', h('div', { class: 'row', style: { gap: '4px 14px' } }, egs.map((x) => x.cb.el)), 'Only members who can see the device are emailed.') : null),
+        h('div', h('h3', 'Applies to'), tp.el)),
       actions: [{ label: 'Cancel' }, {
         label: 'Save', class: 'primary', onClick: async () => {
-          const b = { name: name.value, metric: metric.value, op: op.value, threshold: Number(thr.value), duration: Number(dur.value), severity: sev.value, target: tp.value(), enabled: en.input.checked, notify: no.input.checked, script_id: Number(sc.value) };
+          const b = { name: name.value, metric: metric.value, op: op.value, threshold: Number(thr.value), duration: Number(dur.value), severity: sev.value, target: tp.value(), enabled: en.input.checked, notify: no.input.checked, script_id: Number(sc.value), emails: emails.value, email_groups: egs.filter((x) => x.cb.input.checked).map((x) => x.g.id) };
           if (r.id) await put('/api/alert-rules/' + r.id, b); else await post('/api/alert-rules', b);
           toast('Saved', 'ok'); reload();
         },
@@ -90,6 +96,7 @@ async function rules(el) {
         { key: 'metric', label: 'Condition', render: (r) => r.metric === 'offline' ? `offline > ${r.duration}s` : `${label(r.metric)?.label || r.metric} ${r.op} ${r.threshold}${label(r.metric)?.unit || ''}${r.duration ? ` for ${r.duration}s` : ''}` },
         { key: 'severity', label: 'Severity', render: (r) => badge(r.severity, r.severity) },
         { key: 'target', label: 'Applies to', render: (r) => describeTarget(r.target) },
+        { key: 'notify', label: 'Notify', render: (r) => !r.notify ? badge('silent') : h('span', { class: 'row', style: { gap: '3px' } }, badge('✉ email', 'info'), r.emails ? badge('+' + r.emails.split(',').filter(Boolean).length + ' addr') : null, (r.email_groups || []).length ? badge('+' + r.email_groups.length + ' group') : null) },
         { key: 'enabled', label: '', render: (r) => r.enabled ? badge('on', 'ok') : badge('off') },
         { key: 'x', label: '', sort: false, render: (r) => M ? h('span', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn sm', onclick: () => edit(r) }, 'Edit'), h('button', { class: 'btn sm danger', onclick: async () => { if (await confirmDlg(`Delete rule "${r.name}"?`, { danger: true })) { await del('/api/alert-rules/' + r.id); reload(); } } }, 'Delete')) : '' },
       ],

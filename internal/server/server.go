@@ -369,6 +369,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/settings/{key}", s.api("", s.handleGetSettings))
 	mux.HandleFunc("PUT /api/settings/{key}", s.api("", s.handlePutSettings))
 	mux.HandleFunc("POST /api/settings/sso/test", s.api("sso.manage", s.handleSSOTest))
+	mux.HandleFunc("POST /api/settings/notifications/test-email", s.api("", s.handleTestEmail))
+	mux.HandleFunc("POST /api/me/alert-email", s.api("", s.handleMyAlertEmail))
 	mux.HandleFunc("POST /api/settings/notifications/test", s.api("settings.manage", s.handleTestNotify))
 	mux.HandleFunc("GET /api/audit", s.api("audit.view", s.handleAudit))
 

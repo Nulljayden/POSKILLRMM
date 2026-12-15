@@ -1,6 +1,6 @@
 import {
   state, get, post, h, mount, can, canGlobal, connectEvents, disconnectEvents, bus, on, toast, toastErr,
-  field, fmtAgo, fmtPct, statusDot, kindTag, badge, table, spinner, errorBox, loadGroups, loadDevices, modal, copyBtn, fmtTime, del,
+  field, select, checkbox, fmtAgo, fmtPct, statusDot, kindTag, badge, table, spinner, errorBox, loadGroups, loadDevices, modal, copyBtn, fmtTime, del,
 } from './core.js';
 import { devicesPage, groupsPage } from './devices.js';
 import { devicePage } from './device.js';
@@ -295,12 +295,25 @@ async function profilePage(c) {
   };
   await drawTokens();
 
+  // email alerts subscription
+  const mailCard = h('div', { class: 'card' });
+  {
+    const em = h('input', { value: me.email || '', type: 'email', placeholder: 'you@example.com', disabled: me.auth_source !== 'local' });
+    const on = checkbox('Email me alerts for devices I can see', me.alert_email);
+    const sev = select([['info', 'Everything (info and up)'], ['warning', 'Warnings and critical'], ['critical', 'Critical only']], me.alert_min_severity || 'warning');
+    mount(mailCard, h('h2', 'Email alerts'),
+      field('Email address', em, me.auth_source !== 'local' ? 'Comes from your single sign-on account.' : null), on.el, field('Minimum severity', sev),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', onclick: async () => { try { await post('/api/me/alert-email', { enabled: on.input.checked, min_severity: sev.value, email: em.value }); state.me.email = em.value; toast('Saved', 'ok'); } catch (e) { toastErr(e); } } }, 'Save'),
+        h('button', { class: 'btn', onclick: async () => { try { await post('/api/me/alert-email', { enabled: on.input.checked, min_severity: sev.value, email: em.value }); await post('/api/settings/notifications/test-email', {}); toast('Test email sent', 'ok'); } catch (e) { toastErr(e); } } }, 'Send me a test')),
+      h('p', { class: 'small muted' }, 'Alert rules can also email you through a user group, even with this switched off.'));
+  }
   const sess = await get('/api/me/sessions');
   mount(c.content, h('div', { class: 'grid g2' },
     h('div', h('div', { class: 'card' }, h('h2', 'Account'), h('dl', { class: 'kv' },
       h('dt', 'Username'), h('dd', me.username), h('dt', 'Name'), h('dd', me.display_name || '–'), h('dt', 'Email'), h('dd', me.email || '–'),
       h('dt', 'Sign-in'), h('dd', me.auth_source), h('dt', 'Superadmin'), h('dd', me.superadmin ? 'yes' : 'no'))), pw),
-    h('div', tfa, tokCard, h('div', { class: 'card' }, h('h2', 'Active sessions'), table({
+    h('div', tfa, mailCard, tokCard, h('div', { class: 'card' }, h('h2', 'Active sessions'), table({
       rows: sess, columns: [
         { key: 'ip', label: 'IP' }, { key: 'user_agent', label: 'Browser', render: (r) => h('span', { class: 'small' }, (r.user_agent || '').slice(0, 70)) },
         { key: 'created_at', label: 'Signed in', render: (r) => fmtAgo(r.created_at) },

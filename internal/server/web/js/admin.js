@@ -247,16 +247,61 @@ async function notifications(el) {
     h('button', { class: 'btn sm danger', onclick: () => { n.webhooks.splice(i, 1); drawWh(); } }, '✕'))),
     h('button', { class: 'btn sm', onclick: () => { n.webhooks.push({ name: '', url: '', format: 'generic' }); drawWh(); } }, '+ Add webhook'));
   drawWh();
-  const e = n.email;
-  const inp = (k, attrs = {}) => h('input', { value: e[k] ?? '', ...attrs, oninput: (ev) => { e[k] = attrs.type === 'number' ? Number(ev.target.value) : ev.target.value; } });
-  const en = checkbox('Send email', e.enabled, { onchange: (ev) => { e.enabled = ev.target.checked; } });
+  const e = n.email || {};
+  n.email = e;
+  const PRESETS = {
+    '': ['Custom', '', 0, 'auto', 'auto', ''],
+    gmail: ['Gmail / Google Workspace', 'smtp.gmail.com', 587, 'starttls', 'plain', 'Use an App Password (Google Account → Security → 2-Step Verification → App passwords).'],
+    m365: ['Microsoft 365 / Exchange Online', 'smtp.office365.com', 587, 'starttls', 'login', 'Needs "Authenticated SMTP" enabled for the mailbox (Microsoft 365 admin → user → Mail → Manage email apps).'],
+    outlook: ['Outlook.com', 'smtp-mail.outlook.com', 587, 'starttls', 'login', ''],
+    sendgrid: ['SendGrid', 'smtp.sendgrid.net', 587, 'starttls', 'plain', 'Username is literally "apikey", password is your API key.'],
+    mailgun: ['Mailgun', 'smtp.mailgun.org', 587, 'starttls', 'plain', ''],
+    ses: ['Amazon SES (us-east-1)', 'email-smtp.us-east-1.amazonaws.com', 587, 'starttls', 'plain', 'Use SES SMTP credentials; change the region in the host if needed.'],
+    fastmail: ['Fastmail', 'smtp.fastmail.com', 465, 'tls', 'plain', 'Use an app password.'],
+    zoho: ['Zoho Mail', 'smtp.zoho.com', 465, 'tls', 'plain', ''],
+    local: ['Local relay (no auth)', '', 25, 'auto', 'none', 'e.g. Postfix on your network.'],
+  };
+  const f = {};
+  const inp = (k, attrs = {}) => (f[k] = h('input', { value: e[k] ?? '', ...attrs, oninput: (ev) => { e[k] = attrs.type === 'number' ? Number(ev.target.value) : ev.target.value; } }));
+  const en = checkbox(h('b', 'Send alert emails'), e.enabled, { onchange: (ev) => { e.enabled = ev.target.checked; } });
+  const insec = checkbox('Allow a self-signed certificate (local mail relays)', !!e.insecure_tls, { onchange: (ev) => { e.insecure_tls = ev.target.checked; } });
+  const nores = checkbox('Also email when an alert is resolved', !e.no_resolved, { onchange: (ev) => { e.no_resolved = !ev.target.checked; } });
+  const sec = select([['auto', 'Auto (STARTTLS if offered, TLS on 465)'], ['starttls', 'STARTTLS (587)'], ['tls', 'TLS / SSL (465)'], ['none', 'None (unencrypted)']], e.security || 'auto', { onchange: (ev) => { e.security = ev.target.value; } });
+  const auth = select([['auto', 'Auto'], ['plain', 'PLAIN'], ['login', 'LOGIN (Microsoft 365)'], ['none', 'No authentication']], e.auth || 'auto', { onchange: (ev) => { e.auth = ev.target.value; } });
+  const hint = h('div', { class: 'small muted' });
+  const preset = select(Object.entries(PRESETS).map(([k, v]) => [k, v[0]]), '', {
+    onchange: (ev) => {
+      const [, host, port, s2, a2, note] = PRESETS[ev.target.value];
+      if (host) { e.host = f.host.value = host; }
+      if (port) { e.port = port; f.port.value = port; }
+      e.security = sec.value = s2; e.auth = auth.value = a2;
+      hint.textContent = note;
+    },
+  });
+  const testTo = h('input', { placeholder: 'test recipient', value: state.me.email || '' });
+  const save = () => put('/api/settings/notifications', n);
   mount(el, h('div', { class: 'grid g2' },
-    h('div', { class: 'card' }, h('h2', 'Webhooks'), whList),
-    h('div', { class: 'card' }, h('h2', 'Email (SMTP)'), en.el, h('div', { class: 'grid g2' }, field('SMTP host', inp('host')), field('Port', inp('port', { type: 'number' })), field('Username', inp('username')), field('Password', inp('password', { type: 'password', autocomplete: 'new-password' })), field('From', inp('from')), field('To (comma separated)', inp('to')),
-      field('Security', select([['starttls', 'STARTTLS (587)'], ['tls', 'TLS (465)'], ['none', 'None']], e.security || 'starttls', { onchange: (ev) => { e.security = ev.target.value; } }))))),
-  h('div', { class: 'card' }, field('Minimum severity', select([['info', 'Info'], ['warning', 'Warning'], ['critical', 'Critical']], n.min_severity || 'info', { onchange: (ev) => { n.min_severity = ev.target.value; } })),
-    h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: async () => { try { await put('/api/settings/notifications', n); toast('Saved', 'ok'); } catch (er) { toastErr(er); } } }, 'Save'),
-      h('button', { class: 'btn', onclick: async () => { try { await put('/api/settings/notifications', n); await post('/api/settings/notifications/test'); toast('Test sent', 'ok'); } catch (er) { toastErr(er); } } }, 'Save & send test'))));
+    h('div', { class: 'card' }, h('h2', 'Email (SMTP)'), en.el,
+      field('Provider', preset, hint),
+      h('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0 14px' } },
+        field('SMTP host', inp('host', { placeholder: 'smtp.example.com' })), field('Port', inp('port', { type: 'number', placeholder: '587' })),
+        field('Security', sec, insec.el), field('Authentication', auth),
+        field('Username', inp('username', { autocomplete: 'off' })), field('Password', inp('password', { type: 'password', autocomplete: 'new-password' })),
+        field('From address', inp('from', { placeholder: 'rmm@example.com' })), field('From name', inp('from_name', { placeholder: 'PoskillRMM' }))),
+      field('Always email (comma separated)', inp('to', { placeholder: 'ops@example.com, oncall@example.com' }), 'Gets every alert at or above the minimum severity below. Users can also subscribe in their Profile, and each alert rule can add its own recipients.'),
+      h('div', { class: 'grid', style: { gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0 14px' } }, field('Don\'t repeat the same alert within (minutes)', inp('cooldown_minutes', { type: 'number', placeholder: '15' })), h('div', { style: { paddingTop: '22px' } }, nores.el)),
+      h('div', { class: 'row' }, testTo, h('button', {
+        class: 'btn', onclick: async (ev) => {
+          ev.target.disabled = true;
+          try { await save(); const r = await post('/api/settings/notifications/test-email', { to: testTo.value }); toast('Test email sent to ' + r.to.join(', '), 'ok'); }
+          catch (er) { modal({ title: 'Test email failed', body: h('pre', er.message), actions: [{ label: 'Close' }] }); }
+          ev.target.disabled = false;
+        },
+      }, 'Save & send test email'))),
+    h('div', { class: 'card' }, h('h2', 'Webhooks'), whList)),
+  h('div', { class: 'card' }, field('Minimum severity (webhooks and the "Always email" list)', select([['info', 'Info'], ['warning', 'Warning'], ['critical', 'Critical']], n.min_severity || 'info', { onchange: (ev) => { n.min_severity = ev.target.value; } })),
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: async () => { try { await save(); toast('Saved', 'ok'); } catch (er) { toastErr(er); } } }, 'Save'),
+      h('button', { class: 'btn', onclick: async () => { try { await save(); await post('/api/settings/notifications/test'); toast('Webhook test sent', 'ok'); } catch (er) { toastErr(er); } } }, 'Save & test webhooks'))));
 }
 
 // ---------- server settings ----------

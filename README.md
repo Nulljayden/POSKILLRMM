@@ -31,7 +31,7 @@ Only the RMM server itself needs to be reachable over HTTPS.
 | **Grouping** | Automatic type groups (IPMI/BMC, Host OS, VMs, Containers) + unlimited nested custom groups (sites, customers…). Tree view **BMC → Host OS → VM/container**. |
 | **Users & permissions** | Local users, user groups, 44 granular permissions, roles (4 built-in, unlimited custom), assignments scoped to **all devices or specific device groups**, superadmins, TOTP 2FA (optionally enforced), personal API tokens, full audit log. |
 | **SSO** | OpenID Connect: Microsoft Entra ID, Google, Okta, Authentik, Keycloak, Auth0, Zitadel… Auto-provisioning, IdP group → user group mapping, superadmin group, email-domain allow-list, PKCE. |
-| **Alerts** | CPU, RAM, disk, swap, temperature, load, network, offline, speed-test thresholds with durations, severities, ack/resolve, webhooks (Slack, Discord, Teams, ntfy, generic JSON) and SMTP email. |
+| **Alerts** | CPU, RAM, disk, swap, temperature, load, network, offline, speed-test thresholds with durations, severities, ack/resolve, webhooks (Slack, Discord, Teams, ntfy, generic JSON) and **email** (HTML + text; Gmail, Microsoft 365, SendGrid, SES… presets; global list, per-rule addresses / user groups, per-user subscriptions limited to devices they can see; resolved emails and anti-flap cooldown). |
 | **Agent** | Single static binary, runs as root / SYSTEM service (systemd, OpenRC, launchd, Windows SCM), self-update, remote uninstall. **Feature set chosen per enrollment token and compiled per OS/arch on the server.** |
 | **HTTPS** | Always HTTPS: Let's Encrypt, your own certificate, or auto-generated self-signed (agents pin its fingerprint). Optional mode behind a TLS reverse proxy. |
 

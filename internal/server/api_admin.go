@@ -475,6 +475,75 @@ func (s *Server) handleTestNotify(w http.ResponseWriter, r *http.Request, p *Pri
 	return nil
 }
 
+// handleTestEmail sends a sample alert email using the saved SMTP settings.
+func (s *Server) handleTestEmail(w http.ResponseWriter, r *http.Request, p *Principal) error {
+	var req struct {
+		To string `json:"to"`
+	}
+	readJSON(r, &req)
+	to := splitAddrs(req.To)
+	if len(to) == 0 {
+		var email string
+		s.db.QueryRow(`SELECT email FROM users WHERE id=?`, p.UserID).Scan(&email)
+		to = splitAddrs(email)
+	}
+	if len(to) == 0 {
+		return errStatus(400, "enter an address to send the test to")
+	}
+	if p.UserID != 0 && !p.Can("settings.manage") {
+		// regular users may only test their own address
+		var email string
+		s.db.QueryRow(`SELECT email FROM users WHERE id=?`, p.UserID).Scan(&email)
+		to = splitAddrs(email)
+	}
+	es := s.emailSettings()
+	if es.Host == "" {
+		return errStatus(400, "email is not configured yet (Administration → Notifications)")
+	}
+	m := s.buildAlertMail(alertMail{Rule: alertRule{Name: "Test alert", Metric: "cpu", Op: ">", Threshold: 90, Severity: "warning"}, DeviceID: "", Message: "This is a test email from PoskillRMM — email alerts are working.", Value: 97.5})
+	m.Subject = "[TEST] PoskillRMM email alerts"
+	m.To = to
+	if err := s.smtpSend(es, []mailMsg{m}); err != nil {
+		return errStatus(422, "%v", err)
+	}
+	s.audit(r, p, "email.test", strings.Join(to, ","), nil)
+	writeJSON(w, map[string]any{"ok": true, "to": to})
+	return nil
+}
+
+// handleMyAlertEmail: per-user email alert subscription (and email address for local users).
+func (s *Server) handleMyAlertEmail(w http.ResponseWriter, r *http.Request, p *Principal) error {
+	var req struct {
+		Enabled     bool   `json:"enabled"`
+		MinSeverity string `json:"min_severity"`
+		Email       string `json:"email"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		return err
+	}
+	if sevRank[req.MinSeverity] == 0 && req.MinSeverity != "info" {
+		req.MinSeverity = "warning"
+	}
+	if e := strings.TrimSpace(req.Email); e != "" {
+		if len(splitAddrs(e)) != 1 {
+			return errStatus(400, "invalid email address")
+		}
+		var src string
+		s.db.QueryRow(`SELECT auth_source FROM users WHERE id=?`, p.UserID).Scan(&src)
+		if src == "local" {
+			s.db.Exec(`UPDATE users SET email=? WHERE id=?`, e, p.UserID)
+		}
+	}
+	en := 0
+	if req.Enabled {
+		en = 1
+	}
+	s.db.Exec(`UPDATE users SET alert_email=?, alert_min_severity=? WHERE id=?`, en, req.MinSeverity, p.UserID)
+	s.audit(r, p, "user.alert_email", p.Username, req)
+	writeJSON(w, map[string]bool{"ok": true})
+	return nil
+}
+
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, p *Principal) error {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))

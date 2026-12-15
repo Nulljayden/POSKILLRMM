@@ -265,6 +265,10 @@ func openDB(path string) (*sql.DB, error) {
 		`ALTER TABLE devices ADD COLUMN pending_apps TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE enroll_tokens ADD COLUMN apps TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE devices ADD COLUMN vdesk_port INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE alert_rules ADD COLUMN emails TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE alert_rules ADD COLUMN email_groups TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE users ADD COLUMN alert_email INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN alert_min_severity TEXT NOT NULL DEFAULT 'warning'`,
 		`ALTER TABLE devices ADD COLUMN vdesk_pass_enc TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
