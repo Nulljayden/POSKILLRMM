@@ -305,8 +305,9 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 	var disabled int
 	err = s.db.QueryRow(`SELECT id,disabled FROM users WHERE auth_source=? AND external_id=?`, src, idt.Subject).Scan(&uid, &disabled)
 	if err == sql.ErrNoRows {
-		// link an existing account with the same username created for this provider
-		err = s.db.QueryRow(`SELECT id,disabled FROM users WHERE username=? AND auth_source=?`, username, src).Scan(&uid, &disabled)
+		// Link an account an admin pre-created for this provider (same username, never signed in yet).
+		// An account that already belongs to another SSO user is never taken over by username.
+		err = s.db.QueryRow(`SELECT id,disabled FROM users WHERE username=? AND auth_source=? AND COALESCE(external_id,'')=''`, username, src).Scan(&uid, &disabled)
 		if err == nil {
 			s.db.Exec(`UPDATE users SET external_id=? WHERE id=?`, idt.Subject, uid)
 		}

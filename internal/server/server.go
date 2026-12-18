@@ -440,7 +440,7 @@ func readJSON(r *http.Request, v any) error {
 }
 
 func (s *Server) clientIP(r *http.Request) string {
-	if s.cfg.TrustProxy {
+	if s.cfg.TrustProxy && s.fromTrustedProxy(r) {
 		if cf := r.Header.Get("CF-Connecting-IP"); cf != "" { // Cloudflare Tunnel
 			return cf
 		}
@@ -456,6 +456,25 @@ func (s *Server) clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return h
+}
+
+// fromTrustedProxy: the direct peer is your reverse proxy / cloudflared, so its forwarded-IP headers count.
+// Anyone else could put any address in CF-Connecting-IP / X-Forwarded-For to dodge the login lockout.
+func (s *Server) fromTrustedProxy(r *http.Request) bool {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		h = r.RemoteAddr
+	}
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return false
+	}
+	for _, n := range s.cfg.TrustedProxies {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) audit(r *http.Request, p *Principal, action, target string, details any) {

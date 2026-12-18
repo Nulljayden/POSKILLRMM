@@ -232,7 +232,7 @@ func (s *Server) webHostDispatch(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := strings.ToLower(r.Host)
-		if s.cfg.TrustProxy && r.Header.Get("X-Forwarded-Host") != "" {
+		if s.cfg.TrustProxy && r.Header.Get("X-Forwarded-Host") != "" && s.fromTrustedProxy(r) {
 			h = strings.ToLower(r.Header.Get("X-Forwarded-Host"))
 		}
 		if len(hosts) > 0 && hosts[h] {

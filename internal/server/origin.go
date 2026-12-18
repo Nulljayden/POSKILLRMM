@@ -12,7 +12,7 @@ import (
 // over to the public address.
 func (s *Server) requestOrigin(r *http.Request) string {
 	host := r.Host
-	if s.cfg.TrustProxy && r.Header.Get("X-Forwarded-Host") != "" {
+	if s.cfg.TrustProxy && r.Header.Get("X-Forwarded-Host") != "" && s.fromTrustedProxy(r) {
 		host = strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0])
 	}
 	if host == "" {

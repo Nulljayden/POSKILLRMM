@@ -95,9 +95,16 @@ func (s *Server) handleSaveUser(w http.ResponseWriter, r *http.Request, p *Princ
 	} else {
 		id, _ = strconv.ParseInt(idStr, 10, 64)
 		var wasSuper int
-		s.db.QueryRow(`SELECT is_superadmin FROM users WHERE id=?`, id).Scan(&wasSuper)
+		var src string
+		s.db.QueryRow(`SELECT is_superadmin, auth_source FROM users WHERE id=?`, id).Scan(&wasSuper, &src)
 		if wasSuper == 1 && !p.Super {
 			return errStatus(403, "only superadmins can edit superadmins")
+		}
+		if id != p.UserID && !s.canManageUser(p, id) {
+			return errStatus(403, "this user has permissions you don't have; ask a superadmin")
+		}
+		if req.Password != "" && src != "" && src != "local" {
+			return errStatus(400, "this account signs in with single sign-on, so it can't have a password here")
 		}
 		if id == p.UserID && (req.Disabled || (!req.Superadmin && p.Super)) {
 			return errStatus(400, "you cannot disable yourself or remove your own superadmin flag")
@@ -118,6 +125,21 @@ func (s *Server) handleSaveUser(w http.ResponseWriter, r *http.Request, p *Princ
 		s.audit(r, p, "user.update", req.Username, map[string]any{"superadmin": req.Superadmin, "disabled": req.Disabled, "groups": req.Groups, "password_changed": req.Password != ""})
 	}
 	if req.Groups != nil {
+		// Only groups that grant nothing beyond your own permissions can be added (no self-promotion).
+		current := map[int64]bool{}
+		if rows, err := s.db.Query(`SELECT group_id FROM user_group_members WHERE user_id=?`, id); err == nil {
+			for rows.Next() {
+				var g int64
+				rows.Scan(&g)
+				current[g] = true
+			}
+			rows.Close()
+		}
+		for _, g := range req.Groups {
+			if !current[g] && !s.canGrantUserGroup(p, g) {
+				return errStatus(403, "you can't add users to a group that has permissions you don't have")
+			}
+		}
 		s.db.Exec(`DELETE FROM user_group_members WHERE user_id=?`, id)
 		for _, g := range req.Groups {
 			s.db.Exec(`INSERT OR IGNORE INTO user_group_members(user_id,group_id) VALUES(?,?)`, id, g)
@@ -136,7 +158,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, p *Pri
 	var super int
 	var name string
 	s.db.QueryRow(`SELECT is_superadmin,username FROM users WHERE id=?`, id).Scan(&super, &name)
-	if super == 1 && !p.Super {
+	if (super == 1 && !p.Super) || !s.canManageUser(p, id) {
 		return errForbidden
 	}
 	s.db.Exec(`DELETE FROM users WHERE id=?`, id)
@@ -147,7 +169,11 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, p *Pri
 }
 
 func (s *Server) handleReset2FA(w http.ResponseWriter, r *http.Request, p *Principal) error {
-	s.db.Exec(`UPDATE users SET totp_secret='' WHERE id=?`, r.PathValue("id"))
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if !s.canManageUser(p, id) {
+		return errStatus(403, "this user has permissions you don't have; ask a superadmin")
+	}
+	s.db.Exec(`UPDATE users SET totp_secret='' WHERE id=?`, id)
 	s.audit(r, p, "user.2fa.reset", r.PathValue("id"), nil)
 	writeJSON(w, map[string]bool{"ok": true})
 	return nil
@@ -186,6 +212,13 @@ func (s *Server) handleSaveUserGroup(w http.ResponseWriter, r *http.Request, p *
 		return errStatus(400, "name required")
 	}
 	if id := r.PathValue("id"); id != "" {
+		gid, _ := strconv.ParseInt(id, 10, 64)
+		var oldMap string
+		s.db.QueryRow(`SELECT sso_mapping FROM user_groups WHERE id=?`, gid).Scan(&oldMap)
+		// Mapping an SSO group onto a user group hands out its permissions at the next login.
+		if oldMap != req.SSOMapping && !s.canGrantUserGroup(p, gid) {
+			return errStatus(403, "you can't change the SSO mapping of a group that has permissions you don't have")
+		}
 		s.db.Exec(`UPDATE user_groups SET name=?,description=?,sso_mapping=? WHERE id=?`, req.Name, req.Description, req.SSOMapping, id)
 	} else {
 		if _, err := s.db.Exec(`INSERT INTO user_groups(name,description,sso_mapping) VALUES(?,?,?)`, req.Name, req.Description, req.SSOMapping); err != nil {

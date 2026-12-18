@@ -91,6 +91,7 @@ Open `RMM_PUBLIC_URL`, sign in as `admin`, then **Profile → set a password + 2
 | `RMM_ADMIN_USER` / `RMM_ADMIN_PASSWORD` | `admin` / random | first-run admin only |
 | `RMM_DATA_DIR` | `/data` (Docker) | database, certs, encryption key, build cache |
 | `RMM_TRUST_PROXY` | `false` | honour `X-Forwarded-For` (auto-on in proxy mode) |
+| `RMM_TRUSTED_PROXIES` | private + loopback ranges | IPs/CIDRs of your reverse proxy or cloudflared; forwarded-IP headers from anyone else are ignored |
 
 **Forgot the admin password?** The first one is in `/data/initial-admin-password.txt`. Or reset it (also clears 2FA):
 

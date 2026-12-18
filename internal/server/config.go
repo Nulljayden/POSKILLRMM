@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -26,6 +27,9 @@ type Config struct {
 	AgentSrc     string   // RMM_AGENT_SRC (source tree used to build custom agents)
 	Prebuilt     string   // RMM_AGENT_PREBUILT (dir of prebuilt agent binaries)
 	TrustProxy   bool     // RMM_TRUST_PROXY: honour X-Forwarded-For / -Proto
+	// RMM_TRUSTED_PROXIES: IPs / CIDRs of your reverse proxy or cloudflared (e.g. 172.16.5.2,10.0.10.0/24).
+	// Forwarded-IP headers are only believed from these; unset = loopback and private addresses.
+	TrustedProxies []*net.IPNet
 }
 
 func env(k, def string) string {
@@ -54,6 +58,23 @@ func LoadConfig() *Config {
 		c.HTTPRedirect = ":80"
 	}
 	c.TrustProxy, _ = strconv.ParseBool(env("RMM_TRUST_PROXY", "false"))
+	tp := env("RMM_TRUSTED_PROXIES", "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7")
+	for _, part := range strings.Split(tp, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if !strings.Contains(part, "/") {
+			if strings.Contains(part, ":") {
+				part += "/128"
+			} else {
+				part += "/32"
+			}
+		}
+		if _, n, err := net.ParseCIDR(part); err == nil {
+			c.TrustedProxies = append(c.TrustedProxies, n)
+		}
+	}
 	if c.TLSMode == "proxy" {
 		c.TrustProxy = true
 		if os.Getenv("RMM_LISTEN") == "" {
