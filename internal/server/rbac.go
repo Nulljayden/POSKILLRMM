@@ -302,3 +302,80 @@ func (s *Server) seedRBAC() error {
 	}
 	return nil
 }
+
+// ---------- privilege-escalation guards ----------
+// Someone with users.manage (but not superadmin) must not be able to give themselves, or anyone, more
+// than they already have: not by adding people to powerful user groups, not by mapping an SSO group onto
+// one, and not by resetting the password of a more powerful account and signing in as it.
+
+// coversPerm reports whether p holds perm everywhere the grant (all devices, or these device groups) applies.
+func (p *Principal) coversPerm(perm string, all bool, groups []int64) bool {
+	if p.Can(perm) {
+		return true
+	}
+	if all || permIndex[perm].Global {
+		return false
+	}
+	have := map[int64]bool{}
+	for _, g := range p.scoped[perm] {
+		have[g] = true
+	}
+	for _, g := range groups {
+		if !have[g] {
+			return false
+		}
+	}
+	return true
+}
+
+// canGrantUserGroup: membership of this user group grants nothing p doesn't already hold.
+func (s *Server) canGrantUserGroup(p *Principal, groupID int64) bool {
+	if p.Super {
+		return true
+	}
+	rows, err := s.db.Query(`SELECT r.permissions, b.scope_all, b.device_group_ids FROM role_bindings b JOIN roles r ON r.id=b.role_id WHERE b.user_group_id=?`, groupID)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var permsJ, groupsJ string
+		var all int
+		rows.Scan(&permsJ, &all, &groupsJ)
+		var perms []string
+		var groups []int64
+		json.Unmarshal([]byte(permsJ), &perms)
+		json.Unmarshal([]byte(groupsJ), &groups)
+		for _, pk := range perms {
+			if !p.coversPerm(pk, all == 1, groups) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// canManageUser: p may change / reset / delete the target only if the target has nothing p lacks.
+func (s *Server) canManageUser(p *Principal, targetID int64) bool {
+	if p.Super {
+		return true
+	}
+	t, err := s.loadPrincipal(targetID)
+	if err != nil {
+		return true // disabled or missing accounts hold no permissions
+	}
+	if t.Super {
+		return false
+	}
+	for pk := range t.global {
+		if !p.Can(pk) {
+			return false
+		}
+	}
+	for pk, groups := range t.scoped {
+		if !p.coversPerm(pk, false, groups) {
+			return false
+		}
+	}
+	return true
+}

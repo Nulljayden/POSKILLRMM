@@ -202,7 +202,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	g.Local = true
 	s.getSetting("general", &g)
 	key := s.clientIP(r) + "|" + strings.ToLower(req.Username)
-	if s.limiter.blocked(key) || s.limiter.blocked(s.clientIP(r)) {
+	// Also count per username alone: rotating IPs (VPNs, spoofed headers) must not give unlimited guesses.
+	userKey := "user|" + strings.ToLower(req.Username)
+	if s.limiter.blocked(key) || s.limiter.blocked(s.clientIP(r)) || s.limiter.blocked(userKey) {
 		writeErr(w, errStatus(429, "too many failed attempts, try again later"))
 		return
 	}
@@ -216,12 +218,20 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		s.limiter.failed(key)
 		s.limiter.failed(s.clientIP(r))
+		s.limiter.failed(userKey)
 		s.audit(r, nil, "login.failed", req.Username, nil)
 		writeErr(w, errStatus(401, "invalid username or password"))
 		return
 	}
 	if disabled == 1 {
 		writeErr(w, errStatus(403, "account disabled"))
+		return
+	}
+	// SSO accounts sign in through SSO only, so disabling them in the identity provider really locks them out.
+	// (Break-glass superadmin access needs a separate local account.)
+	if src != "" && src != "local" {
+		s.audit(r, nil, "login.blocked_sso_account", req.Username, nil)
+		writeErr(w, errStatus(403, "this account signs in with single sign-on"))
 		return
 	}
 	// Superadmins can always log in locally (break-glass when SSO is down).
@@ -309,9 +319,12 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, p 
 	if err := readJSON(r, &req); err != nil {
 		return err
 	}
-	var hash string
-	s.db.QueryRow(`SELECT password_hash FROM users WHERE id=?`, p.UserID).Scan(&hash)
-	if hash != "" && bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Current)) != nil {
+	var hash, src string
+	s.db.QueryRow(`SELECT password_hash, auth_source FROM users WHERE id=?`, p.UserID).Scan(&hash, &src)
+	if src != "" && src != "local" {
+		return errStatus(400, "your account signs in with single sign-on, so it has no password here")
+	}
+	if hash == "" || bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Current)) != nil {
 		return errStatus(400, "current password is wrong")
 	}
 	if err := validatePassword(req.New); err != nil {
@@ -440,6 +453,15 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request, p *Pr
 	}
 	if req.Name == "" {
 		req.Name = "token"
+	}
+	// Tokens of SSO accounts always expire (max 90 days), so a token can't outlive the SSO account for long.
+	var src string
+	s.db.QueryRow(`SELECT auth_source FROM users WHERE id=?`, p.UserID).Scan(&src)
+	if src != "" && src != "local" && (req.Days <= 0 || req.Days > 90) {
+		if req.Days > 90 {
+			return errStatus(400, "tokens for single sign-on accounts can last at most 90 days")
+		}
+		req.Days = 30
 	}
 	tok := "prmm_" + randToken(32)
 	var exp int64
